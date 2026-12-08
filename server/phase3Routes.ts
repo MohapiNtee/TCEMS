@@ -978,20 +978,7 @@ export function registerPhase3Routes(app: Express, deps: Phase3RouteDeps) {
   // Outstanding & Overdue Equipment Overview
   app.get('/api/outstanding-equipment', requireActiveEmployee, async (req: AuthenticatedPhase3Request, res: Response) => {
     const userClient = req.userClient!;
-    const shouldSync = req.query.sync === '1';
-
-    if (shouldSync) {
-      const { data: syncedCount } = await userClient.rpc('sync_overdue_return_notifications');
-      const newlyAlerted = Number(syncedCount ?? 0);
-      if (newlyAlerted > 0) {
-        await dispatchConfiguredExternalNotifications({
-          eventType: 'RETURN_OVERDUE',
-          requestRef: 'OVERDUE-SYNC',
-          title: `${newlyAlerted} Overdue Equipment Return Alert(s)`,
-          summary: `${newlyAlerted} equipment allocation(s) passed expected return dates and triggered overdue notifications.`,
-        }).catch(() => undefined);
-      }
-    }
+    // Read-only overview; reminders are scheduled or explicitly synchronized.
 
     const { data, error } = await userClient.rpc('get_outstanding_equipment_overview');
     if (error) {
@@ -1035,15 +1022,6 @@ export function registerPhase3Routes(app: Express, deps: Phase3RouteDeps) {
     }
 
     const newlyAlertedCount = Number(data ?? 0);
-    if (newlyAlertedCount > 0) {
-      await dispatchConfiguredExternalNotifications({
-        eventType: 'RETURN_OVERDUE',
-        requestRef: 'OVERDUE-SYNC',
-        title: `${newlyAlertedCount} Overdue Equipment Return Alert(s)`,
-        summary: `${newlyAlertedCount} overdue equipment return alert(s) were generated during scheduled/manual custody reconciliation.`,
-      }).catch(() => undefined);
-    }
-
     res.json({ newlyAlertedCount, migrationRequired: false });
   });
 }

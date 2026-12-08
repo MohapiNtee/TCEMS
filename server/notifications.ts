@@ -601,12 +601,26 @@ async function executeClaim(client: SupabaseClient, id: string): Promise<Channel
       row.event_type === 'NOTIFICATION_TEST_SENT' && raw.forceAllEnabledChannels === true)) {
     result = { channel: row.channel, attempted: false, delivered: false, status: 'skipped_disabled', reason: 'Channel disabled in current settings.' };
   } else {
-    try {
-      result = row.channel === 'email'
-        ? await emailNotificationAdapter.send(payload, settings.company_name || 'T-Connect')
-        : await slackNotificationAdapter.send(payload);
-    } catch {
-      result = { channel: row.channel, attempted: true, delivered: false, status: 'failed', reason: 'Unexpected transport error; outcome uncertain.' };
+    // Scheduled rows can become obsolete while queued (return completed, staff deactivated, etc.).
+    let valid = true;
+    let validityUnavailable = false;
+    if (row.dedupe_key.startsWith('phase6:overdue:')) {
+      const check = await client.rpc('overdue_delivery_still_valid_phase6', { p_delivery_id: row.id, p_claim_token: row.claim_token });
+      validityUnavailable = Boolean(check.error) || typeof check.data !== 'boolean';
+      valid = check.data === true;
+    }
+    if (validityUnavailable) {
+      result = { ...blocked(row.channel, 'Overdue eligibility unavailable; no external message sent.'), retrySafe: true };
+    } else if (!valid) {
+      result = { channel: row.channel, attempted: false, delivered: false, status: 'skipped_disabled', reason: 'Overdue reminder no longer eligible.' };
+    } else {
+      try {
+        result = row.channel === 'email'
+          ? await emailNotificationAdapter.send(payload, settings.company_name || 'T-Connect')
+          : await slackNotificationAdapter.send(payload);
+      } catch {
+        result = { channel: row.channel, attempted: true, delivered: false, status: 'failed', reason: 'Unexpected transport error; outcome uncertain.' };
+      }
     }
   }
   const uncertain = result.status === 'failed' && result.attempted && !result.retrySafe;

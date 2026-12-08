@@ -20,6 +20,7 @@ import { registerPhase3Routes } from './server/phase3Routes.ts';
 import { registerPhase4Routes } from './server/phase4Routes.ts';
 import { registerPhase5Routes } from './server/phase5Routes.ts';
 import { registerNotificationRetryClient } from './server/notifications.ts';
+import { startOverdueScheduler } from './server/overdueScheduler.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -2099,6 +2100,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
+    startOverdueScheduler(getSupabaseClients()?.adminClient ?? null);
     console.log(`T-Connect Equipment Management System (TCEMS) server listening on http://localhost:${PORT}`);
   });
 }

@@ -96,8 +96,8 @@ export const OutstandingEquipmentView: React.FC<OutstandingEquipmentViewProps> =
       const res = await tcemsApi.syncOverdueReturns(token);
       setSyncNotice(
         res.newlyAlertedCount > 0
-          ? `Issued ${res.newlyAlertedCount} new overdue return alert(s) to requesters, Stock Controllers, Finance, and Managing Director.`
-          : 'All overdue return alerts are already synchronized (no duplicate notifications created).'
+          ? `Recorded ${res.newlyAlertedCount} overdue reminder or escalation cycle(s) according to current notification settings.`
+          : 'No new overdue reminder or escalation cycles are due, or reminders are disabled.'
       );
       await loadData();
       onWorkflowUpdated?.();
