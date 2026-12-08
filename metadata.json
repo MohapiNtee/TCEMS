@@ -1,0 +1,6 @@
+{
+  "name": "T-Connect Equipment Management System",
+  "description": "Enterprise equipment governance, role-based access control, department management, and immutable audit logging for T-Connect.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
