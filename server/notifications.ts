@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   NotificationDeliveryLog,
@@ -25,6 +26,7 @@ export interface ChannelDispatchResult {
   status: 'not_configured' | 'failed' | 'delivered' | 'skipped_disabled';
   reason: string;
   providerMessageId?: string | null;
+  retrySafe?: boolean;
 }
 
 const MAX_ATTEMPTS = 4;
@@ -50,10 +52,13 @@ function buildDedupeKey(
   channel: 'email' | 'slack'
 ): string {
   if (payload.dedupeKey) {
-    return `${payload.dedupeKey}:${channel}`.slice(0, 180);
+    return `phase6:${createHash('sha256').update(JSON.stringify([payload.dedupeKey, channel])).digest('hex')}`;
   }
-  const bucket = Math.floor(Date.now() / 120_000); // 2-minute idempotency window
-  return `${payload.eventType}:${payload.requestRef}:${channel}:${bucket}`.slice(0, 180);
+  // The legacy callers do not all supply immutable event IDs. Include the message
+  // identity to distinguish different returns/installations in the same window.
+  const bucket = Math.floor(Date.now() / 120_000);
+  const identity = JSON.stringify([payload.eventType, payload.requestRef, payload.gatePassNumber, payload.title, payload.summary, channel, bucket]);
+  return `phase6:${createHash('sha256').update(identity).digest('hex')}`;
 }
 
 function resolveEmailTransportConfig() {
@@ -227,7 +232,7 @@ class CorporateEmailAdapter {
           attempted: true,
           delivered: false,
           status: 'failed',
-          reason: err instanceof Error ? err.message : 'SMTP delivery failed.',
+          reason: 'SMTP delivery failed; provider outcome requires verification.',
         };
       }
     }
@@ -260,6 +265,8 @@ class CorporateEmailAdapter {
     try {
       const response = await fetch(parsedUrl.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           Authorization: `Bearer ${cfg.emailApiKey}`,
           'Content-Type': 'application/json',
@@ -274,13 +281,13 @@ class CorporateEmailAdapter {
       });
 
       if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
         return {
           channel: 'email',
           attempted: true,
           delivered: false,
           status: 'failed',
-          reason: `Email API returned HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}.`,
+          reason: `Email API returned HTTP ${response.status}.`,
+          retrySafe: response.status === 429,
         };
       }
 
@@ -299,7 +306,7 @@ class CorporateEmailAdapter {
         attempted: true,
         delivered: false,
         status: 'failed',
-        reason: err instanceof Error ? err.message : 'Email API request failed.',
+        reason: 'Email API request failed; provider outcome requires verification.',
       };
     }
   }
@@ -360,6 +367,8 @@ class CorporateSlackAdapter {
       try {
         const response = await fetch(parsed.toString(), {
           method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: messageText }),
         });
@@ -370,6 +379,7 @@ class CorporateSlackAdapter {
             delivered: false,
             status: 'failed',
             reason: `Slack webhook returned HTTP ${response.status}.`,
+            retrySafe: response.status === 429,
           };
         }
         return {
@@ -385,7 +395,7 @@ class CorporateSlackAdapter {
           attempted: true,
           delivered: false,
           status: 'failed',
-          reason: err instanceof Error ? err.message : 'Slack webhook request failed.',
+          reason: 'Slack webhook request failed; provider outcome requires verification.',
         };
       }
     }
@@ -394,6 +404,8 @@ class CorporateSlackAdapter {
     try {
       const response = await fetch('https://slack.com/api/chat.postMessage', {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           Authorization: `Bearer ${cfg.botToken}`,
           'Content-Type': 'application/json; charset=utf-8',
@@ -415,7 +427,8 @@ class CorporateSlackAdapter {
           attempted: true,
           delivered: false,
           status: 'failed',
-          reason: `Slack API error: ${body.error || `HTTP ${response.status}`}.`,
+          reason: `Slack API error: HTTP ${response.status}.`,
+          retrySafe: response.status === 429,
         };
       }
       return {
@@ -432,7 +445,7 @@ class CorporateSlackAdapter {
         attempted: true,
         delivered: false,
         status: 'failed',
-        reason: err instanceof Error ? err.message : 'Slack Bot API request failed.',
+        reason: 'Slack Bot API request failed; provider outcome requires verification.',
       };
     }
   }
@@ -521,7 +534,7 @@ export function registerNotificationRetryClient(adminClient: SupabaseClient | nu
     retryTimerStarted = true;
     const timer = setInterval(() => {
       if (cachedAdminClientForRetries) {
-        void processPendingNotificationRetries(cachedAdminClientForRetries);
+        void processPendingNotificationRetries(cachedAdminClientForRetries).catch(() => console.error('Notification retry worker failed.')); 
       }
     }, 60_000);
     if (typeof timer.unref === 'function') {
@@ -553,7 +566,7 @@ function isChannelEnabledForEvent(
   channel: 'email' | 'slack',
   forceAllEnabledChannels?: boolean
 ): boolean {
-  if (!settings) return true;
+  if (!settings) return false;
   if (channel === 'email' && settings.email_notifications_enabled === false) return false;
   if (channel === 'slack' && settings.slack_notifications_enabled === false) return false;
   if (forceAllEnabledChannels) return true;
@@ -564,226 +577,101 @@ function isChannelEnabledForEvent(
   return eventPref[channel] !== false;
 }
 
-async function recordAndExecuteChannel(
-  payload: ExternalNotificationPayload,
-  channel: 'email' | 'slack',
-  adminClient: SupabaseClient | null,
-  settings: Partial<SystemSettings> | null
-): Promise<ChannelDispatchResult> {
-  const companyName = settings?.company_name || 'T-Connect Equipment Management System';
-  const enabled = isChannelEnabledForEvent(
-    settings,
-    payload.eventType,
-    channel,
-    payload.forceAllEnabledChannels
-  );
-  const dedupeKey = buildDedupeKey(payload, channel);
+type ClaimedDelivery = NotificationDeliveryLog & { claim_token: string; delivery_uncertain: boolean };
 
-  if (!enabled) {
-    const skipped: ChannelDispatchResult = {
-      channel,
-      attempted: false,
-      delivered: false,
-      status: 'skipped_disabled',
-      reason: `External ${channel} delivery is disabled in System Settings for ${payload.eventType}.`,
-    };
-    await persistDeliveryRecord(adminClient, payload, channel, dedupeKey, skipped);
-    return skipped;
-  }
+function blocked(channel: 'email' | 'slack', reason: string): ChannelDispatchResult {
+  return { channel, attempted: false, delivered: false, status: 'failed', reason };
+}
 
-  // Deduplicate if this exact delivery key already succeeded
-  if (adminClient) {
-    const { data: existing } = await adminClient
-      .from('notification_deliveries')
-      .select('id,status,last_error,provider_message_id')
-      .eq('dedupe_key', dedupeKey)
-      .maybeSingle();
-
-    if (existing && existing.status === 'delivered') {
-      return {
-        channel,
-        attempted: false,
-        delivered: true,
-        status: 'delivered',
-        reason: 'Already delivered for this event deduplication key.',
-        providerMessageId: existing.provider_message_id,
-      };
+async function executeClaim(client: SupabaseClient, id: string): Promise<ChannelDispatchResult | null> {
+  const { data, error } = await client.rpc('claim_notification_delivery_phase6', { p_id: id });
+  if (error) throw new Error('Notification claim failed: ' + error.message);
+  const row = (data as ClaimedDelivery[] | null)?.[0];
+  if (!row) return null;
+  const raw = row.payload as { recipientEmails?: string[]; metadata?: Record<string, string>; forceAllEnabledChannels?: boolean };
+  const payload: ExternalNotificationPayload = {
+    eventType: row.event_type, requestRef: row.record_ref, gatePassNumber: row.gate_pass_number,
+    title: row.title, summary: row.summary, recipientEmails: raw.recipientEmails || [], metadata: raw.metadata || {},
+  };
+  const settings = await loadSystemSettingsSafe(client);
+  let result: ChannelDispatchResult;
+  if (!settings) {
+    result = { ...blocked(row.channel, 'Settings unavailable; no external message sent.'), retrySafe: true };
+  } else if (!isChannelEnabledForEvent(settings, row.event_type, row.channel,
+      row.event_type === 'NOTIFICATION_TEST_SENT' && raw.forceAllEnabledChannels === true)) {
+    result = { channel: row.channel, attempted: false, delivered: false, status: 'skipped_disabled', reason: 'Channel disabled in current settings.' };
+  } else {
+    try {
+      result = row.channel === 'email'
+        ? await emailNotificationAdapter.send(payload, settings.company_name || 'T-Connect')
+        : await slackNotificationAdapter.send(payload);
+    } catch {
+      result = { channel: row.channel, attempted: true, delivered: false, status: 'failed', reason: 'Unexpected transport error; outcome uncertain.' };
     }
   }
-
-  const result =
-    channel === 'email'
-      ? await emailNotificationAdapter.send(payload, companyName)
-      : await slackNotificationAdapter.send(payload);
-
-  await persistDeliveryRecord(adminClient, payload, channel, dedupeKey, result);
+  const uncertain = result.status === 'failed' && result.attempted && !result.retrySafe;
+  const retry = result.status === 'failed' && result.retrySafe && row.attempts < row.max_attempts;
+  const status = retry ? 'retrying' : result.status;
+  const { data: saved, error: saveError } = await client.from('notification_deliveries').update({
+    status, delivery_uncertain: uncertain, claim_token: null, claim_expires_at: null,
+    next_retry_at: retry ? new Date(Date.now() + RETRY_BACKOFF_MINUTES[Math.min(row.attempts - 1, RETRY_BACKOFF_MINUTES.length - 1)] * 60000).toISOString() : null,
+    last_error: result.delivered ? null : (uncertain ? 'Uncertain delivery; do not resend until reconciled. ' : '') + result.reason,
+    provider_message_id: result.providerMessageId ?? null,
+    delivered_at: result.delivered ? new Date().toISOString() : null,
+  }).eq('id', row.id).eq('claim_token', row.claim_token).select('id').maybeSingle();
+  if (saveError || !saved) throw new Error('Delivery outcome could not be recorded; claim must be reconciled.');
   return result;
 }
 
-async function persistDeliveryRecord(
-  adminClient: SupabaseClient | null,
-  payload: ExternalNotificationPayload,
-  channel: 'email' | 'slack',
-  dedupeKey: string,
-  result: ChannelDispatchResult
-) {
-  if (!adminClient) return;
+async function recordAndExecuteChannel(payload: ExternalNotificationPayload, channel: 'email' | 'slack', client: SupabaseClient | null): Promise<ChannelDispatchResult> {
+  if (!client) return blocked(channel, 'Database unavailable; no external message sent.');
+  const key = buildDedupeKey(payload, channel);
   try {
-    const recipientSummary =
-      channel === 'email'
-        ? (payload.recipientEmails || []).slice(0, 6).join(', ') || 'No recipients'
-        : 'Corporate Slack Channel';
-
-    const dbStatus =
-      result.status === 'delivered'
-        ? 'delivered'
-        : result.status === 'not_configured'
-          ? 'not_configured'
-          : result.status === 'skipped_disabled'
-            ? 'skipped_disabled'
-            : 'retrying';
-
-    const nextRetryAt =
-      dbStatus === 'retrying'
-        ? new Date(Date.now() + RETRY_BACKOFF_MINUTES[0] * 60_000).toISOString()
-        : null;
-
-    const { error } = await adminClient.from('notification_deliveries').upsert(
-      {
-        dedupe_key: dedupeKey,
-        event_type: payload.eventType,
-        channel,
-        record_ref: payload.requestRef,
-        gate_pass_number: payload.gatePassNumber ?? null,
-        title: payload.title,
-        summary: payload.summary,
-        recipient_summary: recipientSummary.slice(0, 240),
-        payload: {
-          recipientEmails: payload.recipientEmails || [],
-          metadata: payload.metadata || {},
-        },
-        status: dbStatus,
-        attempts: result.attempted ? 1 : 0,
-        max_attempts: MAX_ATTEMPTS,
-        next_retry_at: nextRetryAt,
-        last_error: result.delivered ? null : result.reason,
-        provider_message_id: result.providerMessageId ?? null,
-        delivered_at: result.delivered ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'dedupe_key' }
-    );
-
-    if (error && error.code !== '42P01') {
-      console.error('Failed to persist notification delivery:', error.message);
-    }
-  } catch (err) {
-    console.error('Notification delivery persistence warning:', err instanceof Error ? err.message : err);
+    const { error } = await client.from('notification_deliveries').upsert({
+      dedupe_key: key, event_type: payload.eventType, channel,
+      record_ref: payload.requestRef, request_ref: payload.requestRef,
+      gate_pass_number: payload.gatePassNumber ?? null, title: payload.title, subject: payload.title,
+      summary: payload.summary, recipient_summary: channel === 'email' ? (payload.recipientEmails || []).join(', ').slice(0, 240) || 'No recipients' : 'Corporate Slack Channel',
+      payload: { recipientEmails: payload.recipientEmails || [], metadata: payload.metadata || {}, forceAllEnabledChannels: payload.forceAllEnabledChannels === true },
+      status: 'pending', attempts: 0, max_attempts: MAX_ATTEMPTS,
+    }, { onConflict: 'dedupe_key', ignoreDuplicates: true });
+    if (error) throw error;
+    const { data: row, error: lookupError } = await client.from('notification_deliveries').select('id,status,provider_message_id').eq('dedupe_key', key).single();
+    if (lookupError || !row) throw lookupError || new Error('Delivery not found');
+    if (row.status === 'delivered') return { channel, attempted: false, delivered: true, status: 'delivered', reason: 'Already delivered.', providerMessageId: row.provider_message_id };
+    return await executeClaim(client, row.id) || blocked(channel, 'Already claimed, deferred, or terminal; no duplicate send.');
+  } catch {
+    console.error('Notification enqueue or processing failed; inspect delivery ledger.');
+    return blocked(channel, 'Delivery could not be processed safely; inspect ledger.');
   }
 }
 
-export async function dispatchConfiguredExternalNotifications(
-  payload: ExternalNotificationPayload,
-  adminClient?: SupabaseClient | null
-): Promise<ChannelDispatchResult[]> {
+export async function dispatchConfiguredExternalNotifications(payload: ExternalNotificationPayload, adminClient?: SupabaseClient | null): Promise<ChannelDispatchResult[]> {
   const client = adminClient ?? cachedAdminClientForRetries;
-  if (client) {
-    registerNotificationRetryClient(client);
-  }
-  const settings = await loadSystemSettingsSafe(client);
-  return Promise.all([
-    recordAndExecuteChannel(payload, 'email', client, settings),
-    recordAndExecuteChannel(payload, 'slack', client, settings),
-  ]);
+  if (client) registerNotificationRetryClient(client);
+  return Promise.all([recordAndExecuteChannel(payload, 'email', client), recordAndExecuteChannel(payload, 'slack', client)]);
 }
 
-export async function processPendingNotificationRetries(
-  adminClient: SupabaseClient,
-  targetDeliveryId?: string
-): Promise<{ processed: number; delivered: number; failed: number }> {
-  let query = adminClient
-    .from('notification_deliveries')
-    .select('*')
-    .order('created_at', { ascending: true })
-    .limit(20);
-
-  if (targetDeliveryId) {
-    query = query.eq('id', targetDeliveryId);
-  } else {
-    query = query
-      .eq('status', 'retrying')
-      .lte('next_retry_at', new Date().toISOString());
-  }
-
+export async function processPendingNotificationRetries(adminClient: SupabaseClient, targetDeliveryId?: string): Promise<{ processed: number; delivered: number; failed: number }> {
+  const expiry = await adminClient.rpc('expire_notification_claims_phase6');
+  if (expiry.error) throw new Error('Notification claim recovery failed.');
+  let query = adminClient.from('notification_deliveries').select('id').is('claim_token', null).eq('delivery_uncertain', false)
+    .or(`status.eq.pending,and(status.eq.retrying,next_retry_at.lte.${new Date().toISOString()})`).order('created_at', { ascending: true }).limit(20);
+  if (targetDeliveryId) query = query.eq('id', targetDeliveryId);
   const { data: rows, error } = await query;
-  if (error || !rows || rows.length === 0) {
-    return { processed: 0, delivered: 0, failed: 0 };
-  }
-
-  const settings = await loadSystemSettingsSafe(adminClient);
-  const companyName = settings?.company_name || 'T-Connect Equipment Management System';
-  let deliveredCount = 0;
-  let failedCount = 0;
-
-  for (const row of rows as NotificationDeliveryLog[]) {
-    const rawPayload = (row.payload || {}) as {
-      recipientEmails?: string[];
-      metadata?: Record<string, string>;
-    };
-    const retryPayload: ExternalNotificationPayload = {
-      eventType: row.event_type,
-      requestRef: row.record_ref,
-      gatePassNumber: row.gate_pass_number,
-      title: row.title,
-      summary: row.summary,
-      recipientEmails: Array.isArray(rawPayload.recipientEmails) ? rawPayload.recipientEmails : [],
-      metadata: rawPayload.metadata || {},
-    };
-
-    const result =
-      row.channel === 'email'
-        ? await emailNotificationAdapter.send(retryPayload, companyName)
-        : await slackNotificationAdapter.send(retryPayload);
-
-    const nextAttempts = (row.attempts || 0) + (result.attempted ? 1 : 0);
-    const exhausted = nextAttempts >= (row.max_attempts || MAX_ATTEMPTS);
-
-    let nextStatus: NotificationDeliveryLog['status'];
-    let nextRetryAt: string | null = null;
-    if (result.delivered) {
-      nextStatus = 'delivered';
-      deliveredCount += 1;
-    } else if (result.status === 'not_configured') {
-      nextStatus = 'not_configured';
-    } else if (result.status === 'skipped_disabled') {
-      nextStatus = 'skipped_disabled';
-    } else if (exhausted) {
-      nextStatus = 'failed';
-      failedCount += 1;
-    } else {
-      nextStatus = 'retrying';
-      const backoffIdx = Math.min(nextAttempts, RETRY_BACKOFF_MINUTES.length - 1);
-      nextRetryAt = new Date(Date.now() + RETRY_BACKOFF_MINUTES[backoffIdx] * 60_000).toISOString();
-      failedCount += 1;
+  if (error) throw new Error('Notification queue lookup failed.');
+  const counts = { processed: 0, delivered: 0, failed: 0 };
+  for (const row of rows || []) {
+    try {
+      const result = await executeClaim(adminClient, row.id);
+      if (!result) continue;
+      counts.processed++;
+      if (result.delivered) counts.delivered++;
+      else if (result.status === 'failed') counts.failed++;
+    } catch {
+      counts.failed++;
+      console.error('Notification worker could not finish a claim; reconciliation required.');
     }
-
-    await adminClient
-      .from('notification_deliveries')
-      .update({
-        status: nextStatus,
-        attempts: nextAttempts,
-        next_retry_at: nextRetryAt,
-        last_error: result.delivered ? null : result.reason,
-        provider_message_id: result.providerMessageId ?? row.provider_message_id,
-        delivered_at: result.delivered ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', row.id);
   }
-
-  return {
-    processed: rows.length,
-    delivered: deliveredCount,
-    failed: failedCount,
-  };
+  return counts;
 }

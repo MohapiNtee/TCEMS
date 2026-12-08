@@ -926,7 +926,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
                           {d.last_error || (d.provider_message_id ? `Message ID: ${d.provider_message_id}` : 'Delivered successfully')}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {(d.status === 'retrying' || d.status === 'failed') && (
+                          {(d.status === 'retrying') && (
                             <button
                               type="button"
                               onClick={() => handleRetryDelivery(d.id)}
