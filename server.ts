@@ -21,6 +21,20 @@ import { registerPhase4Routes } from './server/phase4Routes.ts';
 import { registerPhase5Routes } from './server/phase5Routes.ts';
 import { registerNotificationRetryClient } from './server/notifications.ts';
 import { startOverdueScheduler } from './server/overdueScheduler.ts';
+import { AuthRateLimit } from './server/authRateLimit.ts';
+import { createHash } from 'node:crypto';
+
+const authRateLimit = new AuthRateLimit();
+function authLimitKey(value: string) { return createHash('sha256').update(value).digest('hex'); }
+function enforceAuthLimit(req: Request, res: Response, scope: string, subject: string, limit: number): boolean {
+  // Never trust caller-supplied forwarded headers for this limit.
+  const ip = req.socket.remoteAddress || 'unknown';
+  const retry = authRateLimit.take([[`${scope}:global`, 300], [`${scope}:ip:${authLimitKey(ip)}`, 30], [`${scope}:subject:${authLimitKey(subject)}`, limit]]);
+  if (!retry) return true;
+  res.setHeader('Retry-After', String(retry));
+  res.status(429).json({ error: 'Too many requests. Please try again later.' });
+  return false;
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -182,7 +196,8 @@ async function writeAuditLog(
   });
 
   if (error) {
-    console.error('Audit log insert failed:', error.message);
+    console.error('TCEMS_SECURITY_AUDIT_WRITE_FAILED', { action: payload.action, code: error.code });
+    throw new Error('SECURITY_AUDIT_UNAVAILABLE');
   }
 }
 
@@ -235,7 +250,7 @@ async function requireActiveEmployee(req: AuthenticatedRequest, res: Response, n
 
   if (employee.status !== 'active') {
     if (clients.adminClient) {
-      await writeAuditLog(clients.adminClient, {
+      try { await writeAuditLog(clients.adminClient, {
         actor_id: employee.id,
         actor_email: employee.email,
         actor_role: employee.role,
@@ -243,8 +258,11 @@ async function requireActiveEmployee(req: AuthenticatedRequest, res: Response, n
         target_email: employee.email,
         action: 'LOGIN_BLOCKED_DEACTIVATED',
         summary: `Blocked API/session access attempt for deactivated account ${employee.email}.`,
-        ip_address: getClientIp(req),
-      });
+        ip_address: req.socket.remoteAddress || 'unknown',
+      }); } catch {
+        // Deny access even when the audit store is unavailable.
+        console.error('TCEMS_DEACTIVATED_ACCESS_AUDIT_FAILED');
+      }
     }
 
     res.status(403).json({
@@ -382,58 +400,47 @@ async function startServer() {
     });
   });
 
-  // Audit password reset requests without disclosing whether an account exists
+  // Admission and audit for the UI recovery request. Never look up account existence.
+  // The browser still calls Supabase Auth; its own limits must also be configured.
   app.post('/api/auth/audit-password-reset', async (req: Request, res: Response) => {
-    const clients = getSupabaseClients();
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!email || !EMAIL_REGEX.test(email)) {
+    if (!email || email.length > 254 || !EMAIL_REGEX.test(email)) {
       res.status(400).json({ error: 'Please enter a valid corporate email address.' });
       return;
     }
-
-    if (clients?.adminClient) {
-      const { data: emp } = await clients.adminClient
-        .from('employees')
-        .select('id, email, role, status')
-        .eq('email', email)
-        .maybeSingle();
-
-      if (emp) {
-        await writeAuditLog(clients.adminClient, {
-          actor_id: emp.id,
-          actor_email: emp.email,
-          actor_role: emp.role,
-          target_employee_id: emp.id,
-          target_email: emp.email,
-          action: 'PASSWORD_RESET_REQUESTED',
-          summary: `Password recovery link requested for ${emp.email}.`,
-          ip_address: getClientIp(req),
-        });
-      }
+    if (!enforceAuthLimit(req, res, 'recovery', email, 3)) return;
+    const clients = getSupabaseClients();
+    if (!clients?.adminClient) { res.status(503).json({ error: 'Password recovery is temporarily unavailable.' }); return; }
+    try {
+      await writeAuditLog(clients.adminClient, {
+        actor_id: null, actor_email: 'anonymous', actor_role: 'Anonymous',
+        target_email: email, action: 'PASSWORD_RESET_REQUESTED',
+        summary: 'Unauthenticated recovery request admitted; delivery and account existence not verified.',
+        ip_address: req.socket.remoteAddress || 'unknown',
+      });
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ error: 'Password recovery is temporarily unavailable.' });
     }
-
-    res.json({ ok: true });
   });
 
-  // Audit password update after reset or user-initiated change
+  // An authenticated client report is not proof that Auth changed a password.
   app.post('/api/auth/audit-password-updated', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
-    const clients = getSupabaseClients()!;
+    const clients = getSupabaseClients();
     const actor = req.employee!;
-
-    if (clients.adminClient) {
+    if (!enforceAuthLimit(req, res, 'password-report', actor.id, 10)) return;
+    if (!clients?.adminClient) { res.status(503).json({ error: 'Security audit temporarily unavailable.' }); return; }
+    try {
       await writeAuditLog(clients.adminClient, {
-        actor_id: actor.id,
-        actor_email: actor.email,
-        actor_role: actor.role,
-        target_employee_id: actor.id,
-        target_email: actor.email,
-        action: 'PASSWORD_UPDATED',
-        summary: `${actor.full_name} (${actor.employee_code}) updated their account password.`,
-        ip_address: getClientIp(req),
+        actor_id: actor.id, actor_email: actor.email, actor_role: actor.role,
+        target_employee_id: actor.id, target_email: actor.email, action: 'PASSWORD_UPDATED',
+        summary: 'Authenticated employee reported a password update; verify against Supabase Auth logs.',
+        ip_address: req.socket.remoteAddress || 'unknown',
       });
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ error: 'Security audit temporarily unavailable.' });
     }
-
-    res.json({ ok: true });
   });
 
   // Role-based dashboard summary (real database counts via RLS-scoped userClient or adminClient)

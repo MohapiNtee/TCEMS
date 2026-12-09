@@ -67,7 +67,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         password,
       });
       if (error) {
-        setErrorMsg(error.message || 'Invalid credentials or account access blocked.');
+        setErrorMsg('Unable to sign in. Check your credentials or try again later.');
       }
     } catch {
       setErrorMsg('Unable to reach authentication service. Try again.');
@@ -95,21 +95,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     setSubmitting(true);
     try {
+      await tcemsApi.auditPasswordResetRequest(cleanEmail);
       const redirectTo = window.location.origin;
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo,
       });
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg('Unable to request password recovery at this time. Try again later.');
         return;
       }
-      // Record audit event if employee exists (response is non-disclosing)
-      await tcemsApi.auditPasswordResetRequest(cleanEmail).catch(() => undefined);
       setSuccessMsg(
         'If an active T-Connect employee account matches that address, a password recovery link has been dispatched.'
       );
-    } catch {
-      setErrorMsg('Unable to request password recovery at this time.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to request password recovery at this time.');
     } finally {
       setSubmitting(false);
     }

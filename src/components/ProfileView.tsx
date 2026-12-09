@@ -42,10 +42,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ supabase, token, emplo
         setErrorMsg(error.message);
         return;
       }
-      await tcemsApi.auditPasswordUpdated(token).catch(() => undefined);
       setNewPassword('');
       setConfirmPassword('');
-      setSuccessMsg('Password updated securely and logged to the corporate audit trail.');
+      try {
+        await tcemsApi.auditPasswordUpdated(token);
+        setSuccessMsg('Password updated and the update report recorded.');
+      } catch {
+        setSuccessMsg('Password updated. The security audit report could not be recorded; contact your administrator. Do not repeat the password change just for this warning.');
+      }
     } catch {
       setErrorMsg('Unable to update password right now.');
     } finally {

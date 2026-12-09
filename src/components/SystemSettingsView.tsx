@@ -221,7 +221,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
       const summaryText = res.results
         .map((r) => `${r.channel.toUpperCase()}: ${r.status} (${r.reason})`)
         .join(' · ');
-      setSuccessMsg(`Live connectivity check completed — ${summaryText}`);
+      setSuccessMsg(`Live connectivity check completed — ${summaryText}${res.auditRecorded ? "" : " — Audit report failed; contact an administrator. Do not repeat solely for this warning."}`);
       const deliveriesRes = await tcemsApi.getNotificationDeliveries(token);
       setDeliveries(deliveriesRes.deliveries || []);
       setDeliveryCounts(deliveriesRes.counts);
@@ -239,7 +239,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
     try {
       const res = await tcemsApi.retryNotificationDelivery(token, deliveryId);
       setSuccessMsg(
-        `Retry processed ${res.processed} delivery record(s): ${res.delivered} delivered, ${res.failed} failed.`
+        `Retry processed ${res.processed} delivery record(s): ${res.delivered} delivered, ${res.failed} failed.${res.auditRecorded ? "" : " Audit report failed; contact an administrator. Do not repeat solely for this warning."}`
       );
       const deliveriesRes = await tcemsApi.getNotificationDeliveries(token);
       setDeliveries(deliveriesRes.deliveries || []);

@@ -309,8 +309,9 @@ export function registerPhase5Routes(app: Express, deps: Phase5RouteDeps) {
         adminClient
       );
 
+      let auditRecorded = false;
       if (adminClient) {
-        await writeAuditLog(adminClient, {
+        try { await writeAuditLog(adminClient, {
           actor_id: actor.id,
           actor_email: actor.email,
           actor_role: actor.role,
@@ -318,10 +319,10 @@ export function registerPhase5Routes(app: Express, deps: Phase5RouteDeps) {
           summary: `Triggered external notification connectivity test (Email: ${results[0]?.status}, Slack: ${results[1]?.status}).`,
           new_values: { recipientEmail, results },
           ip_address: getClientIp(req),
-        });
+        }); auditRecorded = true; } catch { console.error('TCEMS_NOTIFICATION_TEST_AUDIT_FAILED'); }
       }
 
-      res.json({ results });
+      res.json({ results, auditRecorded });
     }
   );
 
@@ -347,7 +348,8 @@ export function registerPhase5Routes(app: Express, deps: Phase5RouteDeps) {
 
       const outcome = await processPendingNotificationRetries(adminClient, deliveryId);
 
-      await writeAuditLog(adminClient, {
+      let auditRecorded = false;
+      try { await writeAuditLog(adminClient, {
         actor_id: actor.id,
         actor_email: actor.email,
         actor_role: actor.role,
@@ -355,9 +357,9 @@ export function registerPhase5Routes(app: Express, deps: Phase5RouteDeps) {
         summary: `Manual notification retry processed ${outcome.processed} record(s) (${outcome.delivered} delivered, ${outcome.failed} failed).`,
         new_values: { deliveryId: deliveryId || 'all_due', ...outcome },
         ip_address: getClientIp(req),
-      });
+      }); auditRecorded = true; } catch { console.error('TCEMS_NOTIFICATION_RETRY_AUDIT_FAILED'); }
 
-      res.json(outcome);
+      res.json({ ...outcome, auditRecorded });
     }
   );
 

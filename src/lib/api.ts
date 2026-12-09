@@ -1028,6 +1028,7 @@ export const tcemsApi = {
     token: string,
     recipientEmail?: string
   ): Promise<{
+    auditRecorded: boolean;
     results: Array<{
       channel: 'email' | 'slack';
       attempted: boolean;
@@ -1049,7 +1050,7 @@ export const tcemsApi = {
   retryNotificationDelivery(
     token: string,
     deliveryId?: string
-  ): Promise<{ processed: number; delivered: number; failed: number }> {
+  ): Promise<{ processed: number; delivered: number; failed: number; auditRecorded: boolean }> {
     return requestJson(
       '/api/admin/notifications/retry',
       {

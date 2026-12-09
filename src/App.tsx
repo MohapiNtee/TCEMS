@@ -204,9 +204,11 @@ export default function App() {
   };
 
   const handleRecoveryPasswordUpdated = async () => {
+    let auditWarning = false;
     if (session?.access_token) {
-      await tcemsApi.auditPasswordUpdated(session.access_token).catch(() => undefined);
-    }
+      try { await tcemsApi.auditPasswordUpdated(session.access_token); } catch { auditWarning = true; }
+    } else { auditWarning = true; }
+    if (auditWarning) window.alert('Password updated, but the security audit report could not be recorded. Contact your administrator.');
     setAuthMode('login');
     if (session?.access_token) {
       await loadWorkspaceData(session.access_token);
