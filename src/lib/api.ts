@@ -81,15 +81,6 @@ export const tcemsApi = {
     return requestJson<PublicSystemConfig>('/api/system/public-config');
   },
 
-  async getMigrationSql(file?: string): Promise<string> {
-    const qs = file ? `?file=${encodeURIComponent(file)}` : '';
-    const res = await fetch(`/api/system/migration-sql${qs}`);
-    if (!res.ok) {
-      throw new Error('Unable to load SQL migration.');
-    }
-    return res.text();
-  },
-
   async downloadImportTemplate(token: string, format: 'csv' | 'xlsx'): Promise<Blob> {
     const res = await fetch(`/api/inventory/import/template?format=${encodeURIComponent(format)}`, {
       headers: {

@@ -221,12 +221,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ token, currentUser
 
   const handleCopyMigration003 = async () => {
     try {
-      const sql = await tcemsApi.getMigrationSql('003_inventory_management.sql');
-      await navigator.clipboard.writeText(sql);
+      await navigator.clipboard.writeText('supabase/migrations/003_inventory_management.sql');
       setCopiedMigration(true);
       setTimeout(() => setCopiedMigration(false), 3000);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to copy SQL migration.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to copy the migration file path.');
     }
   };
 
@@ -562,12 +561,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ token, currentUser
                   {copiedMigration ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      Copied 003_inventory_management.sql
+                      Copied file path
                     </>
                   ) : (
                     <>
                       <ClipboardCopy className="h-3.5 w-3.5" />
-                      Copy 003_inventory_management.sql
+                      Copy migration file path
                     </>
                   )}
                 </button>

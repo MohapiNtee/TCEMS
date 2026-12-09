@@ -67,12 +67,11 @@ export const GatePassesView: React.FC<GatePassesViewProps> = ({ token, currentUs
 
   const handleCopyMigration004 = async () => {
     try {
-      const sql = await tcemsApi.getMigrationSql('004_equipment_requests_and_gate_pass.sql');
-      await navigator.clipboard.writeText(sql);
+      await navigator.clipboard.writeText('supabase/migrations/004_equipment_requests_and_gate_pass.sql');
       setCopiedMigration(true);
       setTimeout(() => setCopiedMigration(false), 2000);
     } catch {
-      setErrorMsg('Unable to copy migration SQL automatically. View supabase/migrations/004_equipment_requests_and_gate_pass.sql.');
+      setErrorMsg('Unable to copy the migration file path. View supabase/migrations/004_equipment_requests_and_gate_pass.sql.');
     }
   };
 
@@ -116,7 +115,7 @@ export const GatePassesView: React.FC<GatePassesViewProps> = ({ token, currentUs
                 className="inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E293B]"
               >
                 {copiedMigration ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-                {copiedMigration ? 'Copied Migration 004' : 'Copy 004_equipment_requests_and_gate_pass.sql'}
+                {copiedMigration ? 'Copied file path' : 'Copy migration file path'}
               </button>
               <button
                 type="button"

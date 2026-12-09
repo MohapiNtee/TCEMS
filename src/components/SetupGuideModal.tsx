@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Check, Copy, Database, KeyRound, ShieldAlert, Terminal, X } from 'lucide-react';
-import { tcemsApi } from '../lib/api';
 import type { PublicSystemConfig } from '../types/tcems';
 
 interface SetupGuideModalProps {
@@ -21,23 +20,14 @@ const MIGRATION_OPTIONS = [
   '009_phase5_notifications_settings_hardening.sql',
   '010_phase5_settings_and_cleanup_alignment.sql',
   '011_phase5_schema_reconciliation.sql',
+  '012_notification_reliability.sql',
+  '013_overdue_scheduler.sql',
 ] as const;
 
 export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({ open, onClose, config }) => {
   const [selectedMigration, setSelectedMigration] = useState<string>(MIGRATION_OPTIONS[0]);
-  const [sqlText, setSqlText] = useState<string>('');
-  const [loadingSql, setLoadingSql] = useState(false);
+  const migrationPath = `supabase/migrations/${selectedMigration}`;
   const [copiedTarget, setCopiedTarget] = useState<'sql' | 'cli' | 'env' | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setLoadingSql(true);
-    tcemsApi
-      .getMigrationSql(selectedMigration)
-      .then((text) => setSqlText(text))
-      .catch(() => setSqlText(`-- See supabase/migrations/${selectedMigration} in the repository.`))
-      .finally(() => setLoadingSql(false));
-  }, [open, selectedMigration]);
 
   if (!open) return null;
 
@@ -121,9 +111,7 @@ APP_URL=http://localhost:3000`;
               </p>
             ) : (
               <p className="mt-2 text-xs text-slate-600">
-                {config?.hasAnyAdmin
-                  ? 'Database connected and initial Administrator account is provisioned.'
-                  : 'Database connected, but no Administrator exists yet. Follow Step 3 below to provision the first Administrator.'}
+                Privileged configuration is present. Confirm database connectivity and administrator provisioning privately.
               </p>
             )}
           </div>
@@ -157,7 +145,7 @@ APP_URL=http://localhost:3000`;
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <Database className="h-4 w-4 text-blue-600" />
-                2. Run PostgreSQL Schema & Row Level Security Migrations (001–011)
+                2. Run PostgreSQL Schema & Row Level Security Migrations (001–013)
               </h3>
               <div className="flex items-center gap-2">
                 <select
@@ -174,20 +162,19 @@ APP_URL=http://localhost:3000`;
                 </select>
                 <button
                   type="button"
-                  onClick={() => copyText('sql', sqlText)}
-                  disabled={loadingSql || !sqlText}
+                  onClick={() => copyText('sql', migrationPath)}
                   className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   {copiedTarget === 'sql' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedTarget === 'sql' ? 'Copied SQL' : 'Copy Migration SQL'}
+                  {copiedTarget === 'sql' ? 'Copied file path' : 'Copy migration file path'}
                 </button>
               </div>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
-              Execute migrations in order (<span className="font-mono text-slate-900">001</span> → <span className="font-mono text-slate-900">011</span>) inside the Supabase SQL Editor. Each migration preserves existing data while enabling full identity, inventory, requisitioning, returns, reporting, and system settings capabilities.
+              Authorized operators: open the SQL files in the private repository or local checkout. SQL is not served by this portal. Apply only pending migrations in order (<span className="font-mono text-slate-900">001</span> → <span className="font-mono text-slate-900">013</span>) inside the Supabase SQL Editor. Each migration preserves existing data while enabling full identity, inventory, requisitioning, returns, reporting, and system settings capabilities.
             </p>
             <pre className="max-h-48 overflow-auto rounded-lg border border-slate-200 bg-[#0B1326] p-3.5 font-mono text-[11px] leading-relaxed text-slate-200">
-              {loadingSql ? 'Loading migration SQL...' : sqlText}
+              {migrationPath}
             </pre>
           </section>
 

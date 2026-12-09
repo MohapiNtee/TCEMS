@@ -34,6 +34,10 @@ export default defineConfig(() => {
       },
     },
     server: {
+      fs: {
+        strict: true,
+        deny: ['.env', '.env.*', '*.{crt,pem,key,sql}', '**/.git/**', '**/supabase/**', '**/server/**', '**/server.ts', '**/scripts/**', '**/tests/**', '**/docs/**'],
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

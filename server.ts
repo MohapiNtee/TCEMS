@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -23,12 +22,13 @@ import { registerNotificationRetryClient } from './server/notifications.ts';
 import { startOverdueScheduler } from './server/overdueScheduler.ts';
 import { AuthRateLimit } from './server/authRateLimit.ts';
 import { createHash } from 'node:crypto';
+import { clientIp, securityHeaders, trustedProxyAddresses } from './server/httpSecurity.ts';
 
 const authRateLimit = new AuthRateLimit();
 function authLimitKey(value: string) { return createHash('sha256').update(value).digest('hex'); }
 function enforceAuthLimit(req: Request, res: Response, scope: string, subject: string, limit: number): boolean {
-  // Never trust caller-supplied forwarded headers for this limit.
-  const ip = req.socket.remoteAddress || 'unknown';
+  // Express resolves the client using the explicit trusted-proxy policy.
+  const ip = clientIp(req);
   const retry = authRateLimit.take([[`${scope}:global`, 300], [`${scope}:ip:${authLimitKey(ip)}`, 30], [`${scope}:subject:${authLimitKey(subject)}`, limit]]);
   if (!retry) return true;
   res.setHeader('Retry-After', String(retry));
@@ -58,20 +58,6 @@ const PASSPORT_READER_ROLES: TcemsRole[] = [
   'Technician',
   'Security Officer',
 ];
-
-const ALLOWED_MIGRATION_FILES = new Set([
-  '001_tcems_phase1_schema.sql',
-  '002_department_lifecycle.sql',
-  '003_inventory_management.sql',
-  '004_equipment_requests_and_gate_pass.sql',
-  '005_equipment_returns_and_closeout.sql',
-  '006_fix_gate_exit_custody.sql',
-  '007_reporting_and_analytics.sql',
-  '008_reporting_corrections.sql',
-  '009_phase5_notifications_settings_hardening.sql',
-  '010_phase5_settings_and_cleanup_alignment.sql',
-  '011_phase5_schema_reconciliation.sql',
-]);
 
 interface AuthenticatedRequest extends Request {
   employee?: Employee;
@@ -157,13 +143,7 @@ function createUserClient(url: string, anonKey: string, token: string): Supabase
   });
 }
 
-function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
-  }
-  return (req.socket?.remoteAddress || 'unknown').slice(0, 64);
-}
+const getClientIp = clientIp;
 
 async function writeAuditLog(
   adminClient: SupabaseClient,
@@ -312,14 +292,10 @@ function isValidRole(role: unknown): role is TcemsRole {
 
 async function startServer() {
   const app = express();
+  const production = process.env.NODE_ENV === 'production';
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-DNS-Prefetch-Control', 'off');
-    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=(self)');
-    next();
-  });
+  app.set('trust proxy', trustedProxyAddresses(process.env.TCEMS_TRUSTED_PROXY_IPS));
+  app.use(securityHeaders(production, getSupabaseEnv().url));
   app.use(express.json({ limit: '5mb' }));
 
   registerNotificationRetryClient(getSupabaseClients()?.adminClient ?? null);
@@ -332,42 +308,19 @@ async function startServer() {
   // Public Supabase runtime config check (never exposes service_role key)
   app.get('/api/system/public-config', async (_req, res) => {
     const env = getSupabaseEnv();
-    const clients = getSupabaseClients();
-    let hasAnyAdmin: boolean | null = null;
-
-    if (clients?.adminClient) {
-      const { count } = await clients.adminClient
-        .from('employees')
-        .select('id', { count: 'exact', head: true })
-        .eq('role', 'Administrator');
-      hasAnyAdmin = (count ?? 0) > 0;
-    }
-
     res.json({
       configured: env.configured,
       privilegedConfigured: env.privilegedConfigured,
       missingKeys: env.missingKeys,
       supabaseUrl: env.configured ? env.url : null,
       supabaseAnonKey: env.configured ? env.anonKey : null,
-      hasAnyAdmin,
+      hasAnyAdmin: null,
     });
   });
 
-  // Serve SQL migration text safely for copy-paste in the Setup Guide
-  app.get('/api/system/migration-sql', (req, res) => {
-    const requested = typeof req.query.file === 'string' ? req.query.file.trim() : '001_tcems_phase1_schema.sql';
-    if (!ALLOWED_MIGRATION_FILES.has(requested)) {
-      res.status(400).json({ error: 'Invalid migration filename requested.' });
-      return;
-    }
-    const migrationsDir = path.resolve(process.cwd(), 'supabase', 'migrations');
-    const migrationPath = path.resolve(migrationsDir, requested);
-    if (!migrationPath.startsWith(migrationsDir + path.sep) || !fs.existsSync(migrationPath)) {
-      res.status(404).json({ error: 'Migration file not found.' });
-      return;
-    }
-    const sql = fs.readFileSync(migrationPath, 'utf8');
-    res.type('text/plain').send(sql);
+  // Migration SQL is an offline administrator artifact, never a web resource.
+  app.all('/api/system/migration-sql', (_req, res) => {
+    res.status(404).json({ error: 'Not found.' });
   });
 
   // Current authenticated active employee session
@@ -2091,8 +2044,11 @@ async function startServer() {
     getClientIp,
   });
 
+  // Unmatched API paths must not fall through to the SPA.
+  app.use('/api', (_req, res) => { res.status(404).json({ error: 'Not found.' }); });
+
   // Vite middleware in dev, static dist in production
-  if (process.env.NODE_ENV !== 'production') {
+  if (!production) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -2106,7 +2062,17 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // Development tooling is not intended to be exposed to the network.
+  const host = production ? '0.0.0.0' : '127.0.0.1';
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(err); return; }
+    const status = typeof err === 'object' && err !== null && 'status' in err ? Number(err.status) : 500;
+    const safeStatus = Number.isInteger(status) && status >= 400 && status < 500 ? status : 500;
+    if (safeStatus === 500) console.error('TCEMS_HTTP_REQUEST_FAILED');
+    res.status(safeStatus).json({ error: safeStatus === 500 ? 'Internal server error.' : 'Invalid request.' });
+  });
+
+  app.listen(PORT, host, () => {
     startOverdueScheduler(getSupabaseClients()?.adminClient ?? null);
     console.log(`T-Connect Equipment Management System (TCEMS) server listening on http://localhost:${PORT}`);
   });
