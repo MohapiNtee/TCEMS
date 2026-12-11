@@ -20,21 +20,9 @@ import { registerPhase4Routes } from './server/phase4Routes.ts';
 import { registerPhase5Routes } from './server/phase5Routes.ts';
 import { registerNotificationRetryClient } from './server/notifications.ts';
 import { startOverdueScheduler } from './server/overdueScheduler.ts';
-import { AuthRateLimit } from './server/authRateLimit.ts';
-import { createHash } from 'node:crypto';
 import { clientIp, securityHeaders, trustedProxyAddresses } from './server/httpSecurity.ts';
-
-const authRateLimit = new AuthRateLimit();
-function authLimitKey(value: string) { return createHash('sha256').update(value).digest('hex'); }
-function enforceAuthLimit(req: Request, res: Response, scope: string, subject: string, limit: number): boolean {
-  // Express resolves the client using the explicit trusted-proxy policy.
-  const ip = clientIp(req);
-  const retry = authRateLimit.take([[`${scope}:global`, 300], [`${scope}:ip:${authLimitKey(ip)}`, 30], [`${scope}:subject:${authLimitKey(subject)}`, limit]]);
-  if (!retry) return true;
-  res.setHeader('Retry-After', String(retry));
-  res.status(429).json({ error: 'Too many requests. Please try again later.' });
-  return false;
-}
+import { enforcePersistentAuthLimit, recordSecurityAudit, internalFilePath } from './server/finalSecurity.ts';
+import { validateDeployment } from './server/deploymentConfig.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -161,7 +149,7 @@ async function writeAuditLog(
     ip_address?: string;
   }
 ) {
-  const { error } = await adminClient.from('audit_logs').insert({
+  await recordSecurityAudit(payload.action, () => adminClient.from('audit_logs').insert({
     actor_id: payload.actor_id,
     actor_email: payload.actor_email,
     actor_role: payload.actor_role,
@@ -173,12 +161,7 @@ async function writeAuditLog(
     previous_values: payload.previous_values ?? null,
     new_values: payload.new_values ?? null,
     ip_address: payload.ip_address ?? null,
-  });
-
-  if (error) {
-    console.error('TCEMS_SECURITY_AUDIT_WRITE_FAILED', { action: payload.action, code: error.code });
-    throw new Error('SECURITY_AUDIT_UNAVAILABLE');
-  }
+  }).abortSignal(AbortSignal.timeout(8000)));
 }
 
 async function requireActiveEmployee(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -238,7 +221,7 @@ async function requireActiveEmployee(req: AuthenticatedRequest, res: Response, n
         target_email: employee.email,
         action: 'LOGIN_BLOCKED_DEACTIVATED',
         summary: `Blocked API/session access attempt for deactivated account ${employee.email}.`,
-        ip_address: req.socket.remoteAddress || 'unknown',
+        ip_address: clientIp(req),
       }); } catch {
         // Deny access even when the audit store is unavailable.
         console.error('TCEMS_DEACTIVATED_ACCESS_AUDIT_FAILED');
@@ -293,9 +276,24 @@ function isValidRole(role: unknown): role is TcemsRole {
 async function startServer() {
   const app = express();
   const production = process.env.NODE_ENV === 'production';
+  const host = validateDeployment(process.env, getSupabaseEnv(), production);
+  if (production) {
+    const admin = getSupabaseClients()?.adminClient;
+    if (!admin) throw new Error('Server database credentials required');
+    const { data, error } = await admin.rpc('auth_security_ready_phase7').abortSignal(AbortSignal.timeout(8000));
+    if (error || data !== true) throw new Error('Security database readiness failed; verify migration 014 and server credentials');
+  }
   app.disable('x-powered-by');
   app.set('trust proxy', trustedProxyAddresses(process.env.TCEMS_TRUSTED_PROXY_IPS));
   app.use(securityHeaders(production, getSupabaseEnv().url));
+  app.use((req, res, next) => {
+    if (internalFilePath(req.originalUrl)) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
 
   registerNotificationRetryClient(getSupabaseClients()?.adminClient ?? null);
@@ -361,15 +359,15 @@ async function startServer() {
       res.status(400).json({ error: 'Please enter a valid corporate email address.' });
       return;
     }
-    if (!enforceAuthLimit(req, res, 'recovery', email, 3)) return;
     const clients = getSupabaseClients();
+    if (!await enforcePersistentAuthLimit(clients?.adminClient ?? null, req, res, 'recovery', email)) return;
     if (!clients?.adminClient) { res.status(503).json({ error: 'Password recovery is temporarily unavailable.' }); return; }
     try {
       await writeAuditLog(clients.adminClient, {
         actor_id: null, actor_email: 'anonymous', actor_role: 'Anonymous',
         target_email: email, action: 'PASSWORD_RESET_REQUESTED',
         summary: 'Unauthenticated recovery request admitted; delivery and account existence not verified.',
-        ip_address: req.socket.remoteAddress || 'unknown',
+        ip_address: clientIp(req),
       });
       res.json({ ok: true });
     } catch {
@@ -381,14 +379,14 @@ async function startServer() {
   app.post('/api/auth/audit-password-updated', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
     const clients = getSupabaseClients();
     const actor = req.employee!;
-    if (!enforceAuthLimit(req, res, 'password-report', actor.id, 10)) return;
+    if (!await enforcePersistentAuthLimit(clients?.adminClient ?? null, req, res, 'password-report', actor.id)) return;
     if (!clients?.adminClient) { res.status(503).json({ error: 'Security audit temporarily unavailable.' }); return; }
     try {
       await writeAuditLog(clients.adminClient, {
         actor_id: actor.id, actor_email: actor.email, actor_role: actor.role,
         target_employee_id: actor.id, target_email: actor.email, action: 'PASSWORD_UPDATED',
         summary: 'Authenticated employee reported a password update; verify against Supabase Auth logs.',
-        ip_address: req.socket.remoteAddress || 'unknown',
+        ip_address: clientIp(req),
       });
       res.json({ ok: true });
     } catch {
@@ -2063,7 +2061,6 @@ async function startServer() {
   }
 
   // Development tooling is not intended to be exposed to the network.
-  const host = production ? '0.0.0.0' : '127.0.0.1';
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) { next(err); return; }
     const status = typeof err === 'object' && err !== null && 'status' in err ? Number(err.status) : 500;
@@ -2079,6 +2076,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start TCEMS server:', err);
+  console.error('Failed to start TCEMS server:', err instanceof Error ? err.message : 'Startup failed');
   process.exit(1);
 });
