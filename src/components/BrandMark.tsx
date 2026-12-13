@@ -1,4 +1,5 @@
 import React from 'react';
+import tconnectLeaf from '../assets/images/tconnect-leaf.png';
 
 interface BrandMarkProps {
   tone?: 'light' | 'dark';
@@ -8,15 +9,10 @@ interface BrandMarkProps {
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({
-  tone = 'light',
   size = 28,
   logoUrl,
   alt = 'Company Logo',
 }) => {
-  const strokeMain = tone === 'light' ? '#FFFFFF' : '#0F172A';
-  const fillAccent = tone === 'light' ? '#3B82F6' : '#2563EB';
-  const fillSoft = tone === 'light' ? 'rgba(59, 130, 246, 0.24)' : 'rgba(37, 99, 235, 0.14)';
-
   const cleanLogo = (logoUrl || '').trim();
   const isSafeRaster =
     Boolean(cleanLogo) &&
@@ -38,18 +34,13 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
   }
 
   return (
-    <svg
+    <img
+      src={tconnectLeaf}
+      alt={alt}
       width={size}
       height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <rect x="2" y="2" width="28" height="28" rx="7" fill={fillSoft} stroke={fillAccent} strokeWidth="1.25" />
-      <path d="M9 11.5H23M16 11.5V22.5" stroke={strokeMain} strokeWidth="2.1" strokeLinecap="round" />
-      <path d="M11.5 16.5L16 22.5L20.5 16.5" stroke={fillAccent} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+      style={{ width: size, height: size }}
+      className="shrink-0 object-contain"
+    />
   );
 };

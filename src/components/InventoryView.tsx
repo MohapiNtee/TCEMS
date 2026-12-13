@@ -594,10 +594,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ token, currentUser
       className="space-y-6"
     >
       {/* Top Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="tcems-page-heading flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-            {isOversight ? 'Equipment Inventory & Asset Custody' : 'Available Equipment Catalog'}
+            {isOversight ? 'Equipment Inventory & Stock' : 'Equipment Catalog'}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             {isStockController

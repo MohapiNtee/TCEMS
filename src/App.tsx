@@ -43,10 +43,12 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null);
-  const [activeRoute, setActiveRoute] = useState<ActiveRoute>(() => {
+  const [selectedRoute, setActiveRoute] = useState<ActiveRoute>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('gatePassToken') ? 'gate-passes' : 'overview';
   });
+
+  const activeRoute: ActiveRoute = currentEmployee?.role === 'Requester' && (selectedRoute === 'employees' || selectedRoute === 'departments') ? 'overview' : selectedRoute;
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [requestSummary, setRequestSummary] = useState<RequestWorkflowSummary | null>(null);
@@ -165,14 +167,20 @@ export default function App() {
         setCurrentEmployee(meRes.employee);
         setAuthError(null);
 
-        const [summaryRes, empRes, deptRes] = await Promise.all([
-          tcemsApi.getDashboardSummary(accessToken),
-          tcemsApi.getEmployees(accessToken),
-          tcemsApi.getDepartments(accessToken),
-        ]);
-        setSummary(summaryRes);
-        setEmployees(empRes.employees);
-        setDepartments(deptRes.departments);
+        if (meRes.employee.role === 'Requester') {
+          setSummary(null);
+          setEmployees([]);
+          setDepartments([]);
+        } else {
+          const [summaryRes, empRes, deptRes] = await Promise.all([
+            tcemsApi.getDashboardSummary(accessToken),
+            tcemsApi.getEmployees(accessToken),
+            tcemsApi.getDepartments(accessToken),
+          ]);
+          setSummary(summaryRes);
+          setEmployees(empRes.employees);
+          setDepartments(deptRes.departments);
+        }
 
         await loadWorkflowIndicators(accessToken);
       } catch (err) {

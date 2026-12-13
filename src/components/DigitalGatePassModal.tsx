@@ -107,7 +107,7 @@ export const DigitalGatePassModal: React.FC<DigitalGatePassModalProps> = ({
       y += 12;
 
       const drawAllocHeader = (topY: number) => {
-        doc.setFillColor(241, 245, 249);
+        doc.setFillColor(255, 244, 233);
         doc.rect(40, topY, pageWidth - 80, 20, 'F');
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8.5);
@@ -190,16 +190,16 @@ export const DigitalGatePassModal: React.FC<DigitalGatePassModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#060B18]/75 p-4 backdrop-blur-xs print:static print:bg-white print:p-0"
+      className="tcems-gate-document fixed inset-0 z-50 flex items-center justify-center bg-[#060B18]/75 p-4 backdrop-blur-xs print:static print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="gate-pass-modal-title"
     >
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl print:max-h-none print:border-0 print:shadow-none">
         {/* Toolbar (hidden when printing) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#080E1F] px-6 py-4 text-white print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#14243C] px-6 py-4 text-white print:hidden">
           <div className="flex items-center gap-3">
-            <ShieldCheck className="h-5 w-5 text-blue-400" />
+            <ShieldCheck className="h-5 w-5 text-[#FFC397]" />
             <div>
               <h2 id="gate-pass-modal-title" className="font-display text-base font-semibold tracking-tight">
                 Digital Gate Pass · {gatePass.gate_pass_number}
@@ -240,11 +240,11 @@ export const DigitalGatePassModal: React.FC<DigitalGatePassModalProps> = ({
         </div>
 
         {/* Printable Document Content */}
-        <div className="flex-1 space-y-6 overflow-y-auto p-6 sm:p-8 print:overflow-visible print:p-4">
+        <div className="flex-1 space-y-6 overflow-y-auto p-4 sm:p-8 print:overflow-visible print:p-4">
           {/* Document Header + Opaque QR Verification Panel */}
           <div className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 sm:flex-row sm:items-start">
             <div className="space-y-2">
-              <p className="text-xs font-semibold tracking-wider text-blue-700 uppercase">
+              <p className="text-xs font-semibold tracking-wider text-[#B94A10] uppercase">
                 T-Connect Equipment Management System
               </p>
               <h3 className="font-display text-2xl font-semibold text-slate-900">
@@ -276,7 +276,7 @@ export const DigitalGatePassModal: React.FC<DigitalGatePassModalProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 shrink-0">
+            <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-[#FFF7EF] p-3.5 min-w-0">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
@@ -289,12 +289,12 @@ export const DigitalGatePassModal: React.FC<DigitalGatePassModalProps> = ({
                 </div>
               )}
               <div className="max-w-[190px] space-y-1 text-[11px] text-slate-600">
-                <p className="font-semibold text-slate-900">Authenticated QR Verification</p>
+                <p className="font-semibold text-slate-900">Scan to verify</p>
                 <p className="font-mono text-[10px] break-all text-slate-500">
                   {gatePass.qr_verification_token.slice(0, 18)}…
                 </p>
                 <p className="leading-snug text-slate-500">
-                  Opaque lookup token only. Contains no confidential data and requires Security Officer confirmation to release gear.
+                  Scan to look up this pass. A Security Officer must still verify and authorize equipment release.
                 </p>
               </div>
             </div>

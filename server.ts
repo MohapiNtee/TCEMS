@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServer as createViteServer } from 'vite';
@@ -321,6 +322,54 @@ async function startServer() {
     res.status(404).json({ error: 'Not found.' });
   });
 
+  // Password sign-in admission. Supabase native Auth limits remain independent.
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const generic = 'Unable to sign in. Check your credentials or try again later.';
+    const unavailable = () => res.status(503).json({ error: 'Service temporarily unavailable. Please try again later or contact your system administrator.' });
+    const blocked = (seconds: number) => {
+      res.setHeader('Retry-After', String(seconds));
+      return res.status(429).json({ retrySeconds: seconds });
+    };
+    if (!EMAIL_REGEX.test(email) || email.length > 254 || !password || password.length > 4096) { res.status(400).json({ error: generic }); return; }
+    const clients = getSupabaseClients();
+    if (!clients?.adminClient) { unavailable(); return; }
+    const admin = clients.adminClient;
+    const hash = (v: string) => createHash('sha256').update(v).digest('hex');
+    const subject = hash(email), lease = randomUUID();
+    try {
+      const admission = await admin.rpc('begin_login_phase16', { p_subject: subject, p_ip: hash(clientIp(req)), p_lease: lease }).abortSignal(AbortSignal.timeout(8000));
+      if (admission.error || !Number.isInteger(admission.data) || admission.data < -1 || admission.data > 900) throw new Error('Admission failed');
+      if (admission.data === -1) { res.status(409).json({ error: 'A sign-in attempt is in progress. Please try again shortly.' }); return; }
+      if (admission.data > 0) { blocked(admission.data); return; }
+      // Never use the shared server client for password sign-in: it would retain user state.
+      const auth = createClient(clients.url, clients.anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+        global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }) },
+      });
+      let session = null;
+      let result = 'unavailable';
+      let providerLimited = false;
+      try {
+        const response = await auth.auth.signInWithPassword({ email, password });
+        session = response.data.session;
+        if (!response.error && session) result = 'success';
+        else if (response.error?.code === 'invalid_credentials') result = 'failure';
+        else if (response.error?.status === 429) providerLimited = true;
+        else if (response.error?.status && response.error.status >= 400 && response.error.status < 500) result = 'failure';
+      } catch { /* unavailable; do not expose provider details */ }
+      const finish = await admin.rpc('finish_login_phase16', { p_subject: subject, p_lease: lease, p_result: result }).abortSignal(AbortSignal.timeout(8000));
+      if (finish.error || !Number.isInteger(finish.data) || finish.data < 0 || finish.data > 900) throw new Error('Completion failed');
+      if (finish.data > 0) { blocked(finish.data); return; }
+      if (result === 'success' && session) { res.json({ access_token: session.access_token, refresh_token: session.refresh_token }); return; }
+      if (providerLimited) { res.status(429).json({ error: 'Too many sign-in attempts. Please try again later.' }); return; }
+      if (result === 'failure') { res.status(401).json({ error: generic }); return; }
+      unavailable();
+    } catch { unavailable(); }
+  });
+
   // Current authenticated active employee session
   app.get('/api/auth/me', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
     const clients = getSupabaseClients()!;
@@ -396,6 +445,10 @@ async function startServer() {
 
   // Role-based dashboard summary (real database counts via RLS-scoped userClient or adminClient)
   app.get('/api/dashboard/summary', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
+    if (req.employee!.role === 'Requester') {
+      res.status(403).json({ error: 'You do not have permission to access this resource.' });
+      return;
+    }
     const clients = getSupabaseClients()!;
     const dbClient = clients.adminClient ?? req.userClient!;
     const actor = req.employee!;
@@ -471,6 +524,10 @@ async function startServer() {
 
   // List departments
   app.get('/api/departments', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
+    if (req.employee!.role === 'Requester') {
+      res.status(403).json({ error: 'You do not have permission to access this resource.' });
+      return;
+    }
     const clients = getSupabaseClients()!;
     const dbClient = clients.adminClient ?? req.userClient!;
     const actor = req.employee!;
@@ -701,6 +758,10 @@ async function startServer() {
 
   // List employees (strictly scoped by least-privilege role rules)
   app.get('/api/employees', requireActiveEmployee, async (req: AuthenticatedRequest, res: Response) => {
+    if (req.employee!.role === 'Requester') {
+      res.status(403).json({ error: 'You do not have permission to access this resource.' });
+      return;
+    }
     const clients = getSupabaseClients()!;
     const dbClient = clients.adminClient ?? req.userClient!;
     const actor = req.employee!;

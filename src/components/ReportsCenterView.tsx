@@ -574,18 +574,18 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
       className="space-y-6"
     >
       {/* Header & Top Mode Switcher */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="tcems-page-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-            Reports Centre & Management Intelligence
+            Reports & Insights
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Role-enforced operational reports, lifecycle analytics, and audit-compliant Excel, PDF, and CSV exports.
+            Explore equipment activity and export the reports available to your role.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-1">
             <button
               type="button"
               onClick={() => setActiveTab('reports')}

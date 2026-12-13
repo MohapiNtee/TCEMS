@@ -1,3 +1,4 @@
+import { returnDateError } from '../src/lib/requestValidation.ts';
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -15,7 +16,7 @@ import {
 } from './notifications.ts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
 const TOKEN_LOOKUP_REGEX = /^[A-Za-z0-9_-]{8,128}$/;
 
 function sanitizeSearchTerm(raw: string): string {
@@ -320,8 +321,9 @@ export function registerPhase2bRoutes(app: Express, deps: RouteDeps) {
       res.status(400).json({ error: 'Valid request purpose is required.' });
       return;
     }
-    if (expectedReturnDate && !DATE_REGEX.test(expectedReturnDate)) {
-      res.status(400).json({ error: 'Expected return date must be in YYYY-MM-DD format.' });
+    const dateError = returnDateError(expectedReturnDate);
+    if (dateError) {
+      res.status(400).json({ error: dateError });
       return;
     }
     if (RETURN_DATE_MANDATORY_PURPOSES.includes(purpose) && !expectedReturnDate) {
@@ -414,8 +416,9 @@ export function registerPhase2bRoutes(app: Express, deps: RouteDeps) {
       res.status(400).json({ error: 'Valid commercial status and purpose are required.' });
       return;
     }
-    if (expectedReturnDate && !DATE_REGEX.test(expectedReturnDate)) {
-      res.status(400).json({ error: 'Expected return date must be in YYYY-MM-DD format.' });
+    const dateError = returnDateError(expectedReturnDate);
+    if (dateError) {
+      res.status(400).json({ error: dateError });
       return;
     }
     if (RETURN_DATE_MANDATORY_PURPOSES.includes(purpose) && !expectedReturnDate) {

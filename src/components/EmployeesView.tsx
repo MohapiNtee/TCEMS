@@ -189,7 +189,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       className="space-y-6"
     >
       {/* Header Row */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="tcems-page-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
             Employee Directory & Access Control

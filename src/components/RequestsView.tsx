@@ -24,6 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { tcemsApi } from '../lib/api';
+import { maseruToday, returnDateError } from '../lib/requestValidation';
 import { formatDateTime } from '../lib/roles';
 import { DigitalGatePassModal } from './DigitalGatePassModal';
 import { RequestTimeline, getRequestStatusStyle } from './RequestTimeline';
@@ -249,6 +250,12 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     }
     if (returnDateMandatory && !expectedReturnDate.trim()) {
       setFormError(`Expected return date is mandatory for ${purpose} requests.`);
+      return;
+    }
+
+    const dateError = returnDateError(expectedReturnDate.trim());
+    if (dateError) {
+      setFormError(dateError);
       return;
     }
 
@@ -506,13 +513,13 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="tcems-page-heading flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-            Equipment Requests & Sequential Approvals
+            Equipment Requests & Approvals
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Universal departmental requisitioning with Stock verification, Finance & MD sequential sign-offs, and Digital Gate Pass issuance.
+            Request equipment, follow approvals and view digital gate passes.
           </p>
         </div>
 
@@ -954,10 +961,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                   </label>
                   <input
                     type="date"
+                    min={maseruToday()}
                     value={expectedReturnDate}
                     onChange={(e) => setExpectedReturnDate(e.target.value)}
                     className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
+                  {returnDateError(expectedReturnDate) && (
+                    <p role="alert" className="mt-1 text-xs font-medium text-red-700">{returnDateError(expectedReturnDate)}</p>
+                  )}
                 </div>
               </div>
 
@@ -1028,6 +1039,12 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                                   ? ` · Locations: ${avail.available_locations.join(', ')}`
                                   : ''}
                               </p>
+                            )}
+                            {avail && line.requested_quantity > avail.available_quantity && (
+                              <div role="status" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span><strong>Stock shortage:</strong> {line.requested_quantity} requested, {avail.available_quantity} available ({line.requested_quantity - avail.available_quantity} short). You may still submit; the Stock Controller must verify availability before allocation.</span>
+                              </div>
                             )}
                           </div>
 

@@ -163,7 +163,7 @@ export const DepartmentsView: React.FC<DepartmentsViewProps> = ({
       transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
       className="space-y-6"
     >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="tcems-page-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
             Corporate Departments

@@ -817,16 +817,16 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+      <div className="tcems-page-heading flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold tracking-wider text-blue-700 uppercase">
-            Asset Recovery & Intake
+            Equipment lifecycle
           </p>
           <h1 className="font-display mt-1 text-xl font-semibold text-slate-900">
-            Equipment Returns & Verification
+            Equipment Returns
           </h1>
           <p className="mt-1 text-xs text-slate-600">
-            Sequential return intake: Requester/Technician Initiation → Security Gate Verification → Stock Controller Receipt Confirmation.
+            Start a return, verify it at security and confirm receipt in stock.
           </p>
         </div>
 

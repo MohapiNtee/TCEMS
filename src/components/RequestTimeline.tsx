@@ -106,7 +106,7 @@ export const RequestTimeline: React.FC<RequestTimelineProps> = ({ request }) => 
   return (
     <div className="space-y-5">
       {/* 5-Stage Sequential Workflow Stepper */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+      <div className="tcems-approval-grid grid grid-cols-1 gap-3">
         {stages.map((stage, idx) => {
           const Icon = stage.icon;
           let borderClass = 'border-slate-200 bg-slate-50/70';
@@ -118,8 +118,8 @@ export const RequestTimeline: React.FC<RequestTimelineProps> = ({ request }) => 
             iconWrapClass = 'bg-emerald-600 text-white';
             statusLabel = 'Confirmed';
           } else if (stage.active) {
-            borderClass = 'border-blue-300 bg-blue-50/70';
-            iconWrapClass = 'bg-blue-600 text-white';
+            borderClass = 'border-[#F4B98E] bg-[#FFF4E9]';
+            iconWrapClass = 'bg-[#B94A10] text-white';
             statusLabel = request.status === 'Draft' ? 'Draft' : 'Awaiting Action';
           } else if (isTerminalNegative) {
             borderClass = 'border-slate-200 bg-slate-50 opacity-75';

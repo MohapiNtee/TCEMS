@@ -64,13 +64,13 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#060B18]/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="Notifications">
+    <div className="tcems-notification-drawer fixed inset-0 z-50 flex justify-end bg-[#060B18]/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="Notifications">
       <div className="flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-[#080E1F] px-5 py-4 text-white">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-[#14243C] px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <Bell className="h-4 w-4 text-blue-400" />
+            <Bell className="h-4 w-4 text-[#FFC397]" />
             <div>
-              <h2 className="font-display text-sm font-semibold">Workflow Notifications</h2>
+              <h2 className="font-display text-sm font-semibold">Notifications</h2>
               <p className="text-[11px] text-slate-300 tabular-nums">
                 {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
               </p>
@@ -110,7 +110,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                 type="button"
                 onClick={() => handleOpenNotification(item)}
                 className={`block w-full px-5 py-4 text-left transition-colors hover:bg-slate-50 ${
-                  item.is_read ? 'bg-white' : 'bg-blue-50/40'
+                  item.is_read ? 'bg-white' : 'bg-[#FFF4E9]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -118,7 +118,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                     {item.title}
                   </p>
                   {!item.is_read && (
-                    <span className="shrink-0 font-mono text-[10px] font-semibold text-blue-700">NEW</span>
+                    <span className="shrink-0 font-mono text-[10px] font-semibold text-[#B94A10]">NEW</span>
                   )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.message}</p>

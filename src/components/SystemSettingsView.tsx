@@ -293,13 +293,13 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+      <div className="tcems-page-heading flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold tracking-wider text-blue-700 uppercase">
-            System Governance & Production Readiness
+            Administration
           </p>
           <h1 className="font-display mt-1 text-xl font-semibold text-slate-900">
-            System Settings & Notification Integrations
+            System Settings & Notifications
           </h1>
           <p className="mt-1 text-xs text-slate-600">
             Configure corporate document branding, operational timezone, SMTP/Slack delivery rules, retry queues, and authorized pre-launch cleanup.

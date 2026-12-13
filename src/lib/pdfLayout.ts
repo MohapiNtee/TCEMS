@@ -84,8 +84,10 @@ export async function renderCorporatePdfHeader(
     .join('  ·  ');
   const bannerHeight = Math.max(70, 26 + titleLines.length * 16 + subLines.length * 13 + (contactBits ? 12 : 0));
 
-  doc.setFillColor(8, 14, 31);
+  doc.setFillColor(20, 36, 60);
   doc.rect(marginX, bannerTop, bannerWidth, bannerHeight, 'F');
+  doc.setFillColor(244, 123, 32);
+  doc.rect(marginX, bannerTop, bannerWidth, 4, 'F');
 
   if (logoPng) {
     try {
@@ -106,13 +108,13 @@ export async function renderCorporatePdfHeader(
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.2);
-  doc.setTextColor(219, 234, 254);
+  doc.setTextColor(255, 222, 196);
   doc.text(subLines, textOffsetX, cursorY);
   cursorY += subLines.length * 12;
 
   if (contactBits) {
     doc.setFontSize(7.8);
-    doc.setTextColor(148, 163, 184);
+    doc.setTextColor(203, 213, 225);
     const contactLines = doc.splitTextToSize(contactBits, maxTextWidth) as string[];
     doc.text(contactLines.slice(0, 1), textOffsetX, cursorY + 2);
   }

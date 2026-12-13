@@ -75,12 +75,22 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     }
   }, [collapsed]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
   const isAdmin = employee.role === 'Administrator';
+  const isRequester = employee.role === 'Requester';
   const canViewAuditLogs = employee.role === 'Administrator' || employee.role === 'Security Officer';
 
   const overviewItems: NavItemDef[] = [
-    { id: 'overview', label: 'Management Overview', icon: LayoutDashboard },
-    { id: 'reports', label: 'Reports & Intelligence', icon: BarChart3 },
+    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'reports', label: 'Reports & Insights', icon: BarChart3 },
   ];
 
   const operationsItems: NavItemDef[] = [
@@ -92,14 +102,16 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     },
     { id: 'gate-passes', label: 'Gate Pass & Security', icon: QrCode },
     { id: 'returns', label: 'Equipment Returns', icon: RotateCcw },
-    { id: 'installations', label: 'Installation Close-out', icon: Cpu },
-    { id: 'outstanding-equipment', label: 'Custody & Overdue', icon: Clock },
+    { id: 'installations', label: 'Installations', icon: Cpu },
+    { id: 'outstanding-equipment', label: 'Outstanding Equipment', icon: Clock },
   ];
 
   const warehouseOrgItems: NavItemDef[] = [
-    { id: 'inventory', label: 'Inventory & Stock', icon: Package },
-    { id: 'employees', label: 'Employees', icon: UserCircle2 },
-    { id: 'departments', label: 'Departments', icon: Building2 },
+    { id: 'inventory', label: isRequester ? 'Equipment Catalog' : 'Inventory & Stock', icon: Package },
+    ...(!isRequester ? [
+      { id: 'employees' as const, label: 'Employees', icon: UserCircle2 },
+      { id: 'departments' as const, label: 'Departments', icon: Building2 },
+    ] : []),
   ];
 
   const governanceItems: NavItemDef[] = [
@@ -150,20 +162,22 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               type="button"
               title={isCompact ? item.label : undefined}
               onClick={() => handleNavClick(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={item.label}
               className={`flex w-full items-center ${
                 isCompact ? 'justify-center px-2' : 'justify-between gap-2 px-3'
-              } rounded-lg py-2.5 text-left text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-400 ${
+              } rounded-xl py-2.5 text-left text-[13px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#F47B20] ${
                 isActive
-                  ? 'bg-[#1D4ED8]/25 text-white ring-1 ring-inset ring-blue-400/35'
+                  ? 'bg-[#F47B20]/15 text-white ring-1 ring-inset ring-[#F47B20]/40'
                   : 'text-slate-300 hover:bg-white/6 hover:text-white'
               }`}
             >
               <span className={`flex min-w-0 items-center ${isCompact ? '' : 'gap-3'}`}>
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-400'}`} />
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#FFB27C]' : 'text-slate-400'}`} />
                 {!isCompact && <span className="truncate">{item.label}</span>}
               </span>
               {!isCompact && item.badge !== undefined && (
-                <span className="rounded bg-blue-500/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-200 tabular-nums shrink-0">
+                <span className="rounded bg-[#F47B20]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FFD8BD] tabular-nums shrink-0">
                   {item.badge}
                 </span>
               )}
@@ -175,7 +189,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   );
 
   const renderSidebarContent = (isCompact: boolean) => (
-    <div className="flex h-full flex-col bg-[#080E1F] text-slate-200">
+    <div className="flex h-full flex-col bg-[#14243C] text-slate-200 tcems-sidebar">
       {/* Brand Header */}
       <div className={`flex items-center ${isCompact ? 'justify-center px-2' : 'justify-between px-4'} border-b border-white/10 py-4`}>
         <div className="flex min-w-0 items-center gap-3">
@@ -185,8 +199,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <span className="font-display block truncate text-sm font-semibold tracking-tight text-white">
                 {companyTitle}
               </span>
-              <span className="block truncate text-[11px] text-blue-200/75">
-                Equipment Governance
+              <span className="block truncate text-[11px] text-[#FFD8BD]/75">
+                Equipment Management
               </span>
             </div>
           )}
@@ -205,19 +219,19 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
       {/* Business-Function Navigation */}
       <nav className={`flex-1 space-y-5 overflow-y-auto ${isCompact ? 'px-2' : 'px-3'} py-5`} aria-label="Primary Navigation">
-        {renderSection('Overview & Analytics', overviewItems, isCompact)}
-        {renderSection('Operations & Custody', operationsItems, isCompact)}
-        {renderSection('Warehouse & Organization', warehouseOrgItems, isCompact)}
-        {renderSection('Governance & Settings', governanceItems, isCompact)}
+        {renderSection('Overview', overviewItems, isCompact)}
+        {renderSection('Equipment workflows', operationsItems, isCompact)}
+        {renderSection(isRequester ? 'Equipment' : 'People & stock', warehouseOrgItems, isCompact)}
+        {renderSection('Account & settings', governanceItems, isCompact)}
 
-        <div>
+        {FUTURE_MODULES.some((mod) => mod.intendedRoles.includes(employee.role)) && <div>
           {!isCompact && (
             <p className="px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
               Planned Modules
             </p>
           )}
           <div className={`${isCompact ? '' : 'mt-2 '}space-y-1`}>
-            {FUTURE_MODULES.map((mod) => {
+            {FUTURE_MODULES.filter((mod) => mod.intendedRoles.includes(employee.role)).map((mod) => {
               const Icon = futureIcons[mod.id] || Wrench;
               const isActive = activeRoute === mod.id;
               return (
@@ -242,7 +256,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               );
             })}
           </div>
-        </div>
+        </div>}
       </nav>
 
       {/* Signed-in Employee Card */}
@@ -250,7 +264,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         {!isCompact && (
           <div className="mb-3 min-w-0 px-1">
             <p className="truncate text-xs font-medium text-white">{employee.full_name}</p>
-            <p className="mt-0.5 truncate text-[11px] text-blue-300">{employee.role}</p>
+            <p className="mt-0.5 truncate text-[11px] text-[#FFC397]">{employee.role}</p>
             <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
               {employee.employee_code} · {employee.department?.code || 'DEPT'}
             </p>
@@ -270,14 +284,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   );
 
   return (
-    <div className="flex min-h-screen w-full bg-[#F8FAFC] text-slate-900">
+    <div className="tcems-workspace flex min-h-screen w-full min-w-0 bg-[#F4F6FA] text-slate-900">
       {/* Persistent Collapsible Desktop Sidebar */}
       <aside
         className={`hidden shrink-0 border-r border-slate-200 transition-[width] duration-200 lg:block ${
           collapsed ? 'w-[72px]' : 'w-[264px]'
         }`}
       >
-        <div className="sticky top-0 h-screen">{renderSidebarContent(collapsed)}</div>
+        <div className="sticky top-0 h-dvh">{renderSidebarContent(collapsed)}</div>
       </aside>
 
       {/* Mobile Drawer */}
@@ -293,13 +307,13 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
       {/* Main Content Viewport */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 sm:gap-4 backdrop-blur-xs sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
-              aria-label="Open navigation menu"
+              aria-label="Open navigation menu" aria-expanded={mobileMenuOpen}
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -317,15 +331,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               )}
             </button>
             <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="font-display font-semibold text-slate-900 whitespace-nowrap shrink-0">
+              <span className="hidden font-display font-semibold text-slate-900 whitespace-nowrap shrink-0 md:inline">
                 {companyTitle}
               </span>
-              <span className="text-slate-300" aria-hidden="true">/</span>
+              <span className="hidden text-slate-300 md:inline" aria-hidden="true">/</span>
               <span className="truncate font-medium text-slate-600">{activeTitle}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 sm:gap-3">
             {branding?.system_timezone && (
               <span className="hidden rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-600 xl:inline-block">
                 {branding.system_timezone}
@@ -341,14 +355,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               >
                 <Bell className="h-4 w-4" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563EB] px-1 font-mono text-[10px] font-semibold text-white tabular-nums">
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B94A10] px-1 font-mono text-[10px] font-semibold text-white tabular-nums">
                     {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
                   </span>
                 )}
               </button>
             )}
 
-            <div className="hidden text-right sm:block">
+            <div className="hidden text-right xl:block">
               <p className="text-xs font-medium text-slate-900 whitespace-nowrap">{employee.full_name}</p>
               <p className="text-[11px] text-slate-500 whitespace-nowrap">{employee.department?.name}</p>
             </div>
@@ -363,7 +377,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-8 sm:px-8">
+        <main className="tcems-main mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-3 py-5 sm:px-6 sm:py-7">
           {children}
         </main>
       </div>

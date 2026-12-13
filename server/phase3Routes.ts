@@ -1011,6 +1011,10 @@ export function registerPhase3Routes(app: Express, deps: Phase3RouteDeps) {
 
   // Deduplicated Overdue Return Alert Sync
   app.post('/api/outstanding-equipment/sync-overdue', requireActiveEmployee, async (req: AuthenticatedPhase3Request, res: Response) => {
+    if (!req.employee || req.employee.role === 'Requester') {
+      res.status(403).json({ error: 'You are not authorized to synchronize overdue alerts.' });
+      return;
+    }
     const { data, error } = await req.userClient!.rpc('sync_overdue_return_notifications');
     if (error) {
       if (isMissingPhase3Schema(error)) {

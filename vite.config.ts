@@ -35,9 +35,10 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
-    server: {
-      fs: {
-        strict: true,
+server: {
+  allowedHosts: ['cornea-elusive-enzyme.ngrok-free.dev'],
+  fs: {
+    strict: true,
         deny: ['.env', '.env.*', '*.{crt,pem,key,sql}', '**/.git/**', '**/supabase/**', '**/server/**', '**/server.ts', '**/scripts/**', '**/tests/**', '**/docs/**'],
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

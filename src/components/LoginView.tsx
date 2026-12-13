@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCircle2, Database, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, AlertCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, AlertCircle } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BrandMark } from './BrandMark';
-import { SetupGuideModal } from './SetupGuideModal';
 import { tcemsApi } from '../lib/api';
 import type { PublicSystemConfig, SystemBranding } from '../types/tcems';
 
@@ -38,10 +37,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
 
-  const activeError = externalError || errorMsg;
+  const serviceUnavailable = 'Service temporarily unavailable. Please try again later or contact your system administrator.';
+  const activeError = externalError || errorMsg || (!supabase || !config?.configured ? serviceUnavailable : null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +48,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setSuccessMsg(null);
 
     if (!supabase || !config?.configured) {
-      setErrorMsg('Supabase authentication is not connected yet. Open the Setup Guide below to configure your database.');
+      setErrorMsg(serviceUnavailable);
       return;
     }
 
@@ -62,15 +60,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     setSubmitting(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
+      const response = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password }), cache: 'no-store',
       });
-      if (error) {
-        setErrorMsg('Unable to sign in. Check your credentials or try again later.');
+      const data = await response.json();
+      if (response.status === 429) {
+        const seconds = data.retrySeconds;
+        setErrorMsg(Number.isInteger(seconds) && seconds > 0 && seconds <= 900
+          ? `Too many failed sign-in attempts or requests. Please try again in ${Math.ceil(seconds / 60)} minute${seconds > 60 ? 's' : ''}.`
+          : 'Too many sign-in attempts. Please try again later.');
+        return;
       }
+      if (!response.ok) {
+        setErrorMsg(response.status >= 500 ? serviceUnavailable : response.status === 409 ? 'A sign-in attempt is in progress. Please try again shortly.' : 'Unable to sign in. Check your credentials or try again later.');
+        return;
+      }
+      const { error } = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+      if (error) setErrorMsg(serviceUnavailable);
     } catch {
-      setErrorMsg('Unable to reach authentication service. Try again.');
+      setErrorMsg(serviceUnavailable);
     } finally {
       setSubmitting(false);
     }
@@ -83,7 +92,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setSuccessMsg(null);
 
     if (!supabase || !config?.configured) {
-      setErrorMsg('Supabase authentication is not connected yet. Configure Supabase first to send password reset links.');
+      setErrorMsg(serviceUnavailable);
       return;
     }
 
@@ -107,8 +116,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setSuccessMsg(
         'If an active T-Connect employee account matches that address, a password recovery link has been dispatched.'
       );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to request password recovery at this time.');
+    } catch {
+      setErrorMsg('Unable to request password recovery at this time. Please try again later.');
     } finally {
       setSubmitting(false);
     }
@@ -120,7 +129,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (!supabase) return;
+    if (!supabase) {
+      setErrorMsg(serviceUnavailable);
+      return;
+    }
     if (newPassword.length < 12) {
       setErrorMsg('New password must be at least 12 characters long.');
       return;
@@ -134,7 +146,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg('Could not update password. Check the password requirements or request a new recovery link.');
         return;
       }
       await onPasswordUpdated();
@@ -146,181 +158,51 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#F8FAFC] lg:grid lg:grid-cols-12 lg:items-stretch">
-      {/* Left Architectural Technology Panel */}
-      <aside className="relative flex flex-col justify-between overflow-hidden bg-[#070E1F] px-8 py-10 text-white lg:col-span-6 xl:col-span-7 lg:px-14 lg:py-12">
-        {/* Background generated asset + measured navy scrim */}
-        {!imageFailed ? (
-          <img
-            src="/src/assets/images/login_tech_prism_1796380593741.jpg"
-            alt="T-Connect precision hardware and optical infrastructure"
-            referrerPolicy="no-referrer"
-            onError={() => setImageFailed(true)}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
-          />
-        ) : null}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#060C1A]/95 via-[#0B1733]/80 to-[#11244D]/70"
-        />
-        <div aria-hidden="true" className="bg-enterprise-grid pointer-events-none absolute inset-0 opacity-60" />
-
-        {/* Top Wordmark */}
-        <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <BrandMark
-              tone="light"
-              size={34}
-              logoUrl={branding?.company_logo_url}
-              alt={branding?.company_name || 'T-Connect'}
-            />
-            <div>
-              <span className="font-display block text-base font-semibold tracking-tight text-white">
-                {branding?.company_short_name || 'T-Connect'}
-              </span>
-              <span className="block text-xs text-blue-200/80">
-                {branding?.company_name || 'Equipment Management System'}
-              </span>
-            </div>
+    <div className="min-h-[100dvh] w-full bg-[#F7F5F2] lg:grid lg:grid-cols-12 lg:gap-4 lg:p-4">
+      <aside className="relative flex flex-col justify-between overflow-hidden bg-[#14243C] px-6 py-7 text-white sm:px-10 lg:col-span-6 lg:min-h-[calc(100dvh-2rem)] lg:rounded-3xl lg:px-10 lg:py-6 xl:col-span-7">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full border-[64px] border-[#F47B20]/15" />
+        <div aria-hidden="true" className="bg-enterprise-grid pointer-events-none absolute inset-0 opacity-30" />
+        <div className="relative flex items-center gap-3">
+          <BrandMark tone="light" size={44} logoUrl={branding?.company_logo_url} alt={branding?.company_name || 'T-Connect'} />
+          <div>
+            <span className="font-display block text-lg font-bold tracking-tight">{branding?.company_short_name || 'T-Connect'}</span>
+            <span className="block text-xs text-slate-300">Equipment Management System</span>
           </div>
-          <span className="font-mono text-xs text-blue-200/75 tabular-nums">
-            Enterprise Identity & Custody
-          </span>
         </div>
-
-        {/* Center Editorial Hero */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="relative z-10 my-12 max-w-xl space-y-6 lg:my-0"
-        >
-          <p className="text-xs font-medium tracking-wider text-blue-300 uppercase">
-            Enterprise Equipment Governance
-          </p>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-balance text-white sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12]">
-            Controlled infrastructure access across every T-Connect department.
-          </h1>
-          <p className="max-w-lg text-sm leading-relaxed text-slate-300 sm:text-base">
-            Centralized employee identity, role-based operational dashboards, universal departmental request eligibility, and an immutable security audit ledger enforced at the PostgreSQL layer.
-          </p>
-
-          <div className="grid grid-cols-1 gap-4 border-t border-white/12 pt-6 sm:grid-cols-3">
-            <div>
-              <p className="font-mono text-lg font-semibold text-white tabular-nums">7 Roles</p>
-              <p className="mt-0.5 text-xs text-slate-300">Server & RLS enforced RBAC matrix</p>
-            </div>
-            <div>
-              <p className="font-mono text-lg font-semibold text-white tabular-nums">100%</p>
-              <p className="mt-0.5 text-xs text-slate-300">Departments permitted to request gear</p>
-            </div>
-            <div>
-              <p className="font-mono text-lg font-semibold text-white tabular-nums">Immutable</p>
-              <p className="mt-0.5 text-xs text-slate-300">Append-only permission audit trail</p>
-            </div>
+        <div className="relative my-8 max-w-xl space-y-4 lg:my-6">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#F47B20]/40 bg-[#F47B20]/10 px-3 py-1.5 text-xs font-semibold text-[#FFB77F]"><span className="h-2 w-2 rounded-full bg-[#F47B20]" /> Your employee workspace</span>
+          <h1 className="font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-[clamp(2rem,3.2vw,3rem)]">Equipment management.<br /><span className="text-[#FFAE75]">Made simpler.</span></h1>
+          <p className="max-w-md text-sm leading-relaxed text-slate-200 sm:text-base">Request equipment, follow approvals and keep track of every handover — all in one place.</p>
+          <div className="hidden gap-3 pt-2 lg:grid lg:grid-cols-3">
+            {[
+              ['01', 'Request', 'Get the equipment you need.'],
+              ['02', 'Approve', 'Follow every approval step.'],
+              ['03', 'Track', 'Keep equipment accountable.'],
+            ].map(([number, title, description]) => (
+              <div key={number} className="rounded-2xl border border-white/15 bg-white/5 p-3">
+                <span className="font-mono text-xs font-semibold text-[#FFAE75]">{number}</span>
+                <p className="mt-2 font-display text-base font-semibold">{title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">{description}</p>
+              </div>
+            ))}
           </div>
-        </motion.div>
-
-        {/* Bottom Quiet Footer */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5 text-xs text-slate-400">
-          <span>T-Connect Corporate Infrastructure</span>
-          <span>PostgreSQL Row Level Security · Zero Public Registration</span>
         </div>
+        <div className="relative hidden items-center gap-2 border-t border-white/15 pt-3 text-xs text-slate-300 lg:flex"><ShieldCheck className="h-4 w-4 text-[#FFAE75]" /> Authorized T-Connect employees only</div>
       </aside>
-
-      {/* Right Auth Workspace */}
-      <main className="flex flex-col justify-between px-6 py-10 sm:px-12 lg:col-span-6 xl:col-span-5 lg:px-14 lg:py-12">
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-xs text-slate-500">TCEMS Portal</span>
-          <button
-            type="button"
-            onClick={() => setSetupOpen(true)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 transition-colors hover:text-blue-800 whitespace-nowrap shrink-0"
-          >
-            <Database className="h-3.5 w-3.5" />
-            Database & First-Admin Guide
-          </button>
+      <main className="flex min-w-0 flex-col justify-between px-5 py-6 sm:px-10 lg:col-span-6 lg:px-6 lg:py-3 xl:col-span-5 xl:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">Employee portal</span>
         </div>
-
-        <motion.div
-          key={mode}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto my-10 w-full max-w-md"
-        >
-          {/* Connection Status Notice when Supabase URL/key isn't connected or first admin isn't created */}
-          {config && !config.configured && (
-            <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-950">
-              <div className="flex items-start gap-2.5">
-                <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                <div className="space-y-1.5">
-                  <p className="font-display font-semibold text-amber-950">
-                    Supabase Connection Required
-                  </p>
-                  <p className="leading-relaxed text-amber-900">
-                    Authentication and PostgreSQL access require your Supabase URL and publishable key (<span className="font-mono">SUPABASE_URL</span> &amp; <span className="font-mono">SUPABASE_ANON_KEY</span>).
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSetupOpen(true)}
-                    className="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-800"
-                  >
-                    View migration &amp; configuration instructions
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {config?.configured && config.hasAnyAdmin === false && (
-            <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-xs text-slate-800">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-                <div className="space-y-1.5">
-                  <p className="font-display font-semibold text-slate-900">
-                    Provision Your First Administrator
-                  </p>
-                  <p className="leading-relaxed text-slate-700">
-                    Supabase is connected, and no Administrator exists yet. Follow the secure CLI or SQL guide to create the initial Administrator account.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSetupOpen(true)}
-                    className="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-800"
-                  >
-                    Open First-Admin Instructions
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {config?.configured && !config.privilegedConfigured && (
-            <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-700">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-                <div className="space-y-1">
-                  <p className="font-display font-semibold text-slate-900">
-                    Authentication Ready · Standard Mode
-                  </p>
-                  <p className="leading-relaxed text-slate-600">
-                    Sign-in is active using your Supabase URL and publishable key. Privileged account-management actions remain disabled until <span className="font-mono text-slate-800">SUPABASE_SERVICE_ROLE_KEY</span> is configured.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
+        <motion.div key={mode} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="mx-auto my-4 w-full max-w-md rounded-3xl border border-[#E7E0D9] bg-white p-6 shadow-[0_12px_40px_rgba(20,36,60,0.06)] sm:p-6">
           {/* Mode Heading */}
-          <div className="mb-7 space-y-2">
+          <div className="mb-5 space-y-2">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-              {mode === 'login' && 'Sign in to TCEMS'}
-              {mode === 'forgot-password' && 'Reset corporate password'}
+              {mode === 'login' && 'Welcome back'}
+              {mode === 'forgot-password' && 'Reset your password'}
               {mode === 'update-password' && 'Set a new password'}
             </h2>
             <p className="text-sm text-slate-600">
-              {mode === 'login' && 'Use your administrator-provisioned T-Connect credentials.'}
+              {mode === 'login' && 'Sign in with your T-Connect employee account.'}
               {mode === 'forgot-password' && 'Receive a secure recovery link at your corporate email address.'}
               {mode === 'update-password' && 'Choose a strong password of at least 12 characters to complete recovery.'}
             </p>
@@ -362,8 +244,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@tconnect.corp"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    placeholder="Enter your work email"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#B94A10] focus:outline-none focus:ring-2 focus:ring-[#B94A10]/20"
                   />
                 </div>
               </div>
@@ -380,7 +262,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       setSuccessMsg(null);
                       onModeChange('forgot-password');
                     }}
-                    className="text-xs font-medium text-blue-700 transition-colors hover:text-blue-800"
+                    className="text-xs font-medium text-[#A9420D] transition-colors hover:text-[#85330A]"
                   >
                     Forgot password?
                   </button>
@@ -395,7 +277,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-11 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-11 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#B94A10] focus:outline-none focus:ring-2 focus:ring-[#B94A10]/20"
                   />
                   <button
                     type="button"
@@ -411,9 +293,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 text-sm font-medium text-white shadow-xs transition-all hover:bg-[#1E293B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+                className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#B94A10] px-4 text-sm font-medium text-white shadow-xs transition-all hover:bg-[#963A0A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B94A10] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
               >
-                {submitting ? 'Verifying session...' : 'Sign In'}
+                {submitting ? 'Signing in...' : 'Sign In'}
                 {!submitting && <ArrowRight className="h-4 w-4" />}
               </button>
             </form>
@@ -435,8 +317,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@tconnect.corp"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    placeholder="Enter your work email"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#B94A10] focus:outline-none focus:ring-2 focus:ring-[#B94A10]/20"
                   />
                 </div>
               </div>
@@ -444,7 +326,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#2563EB] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#B94A10] px-4 text-sm font-medium text-white transition-colors hover:bg-[#963A0A] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
               >
                 {submitting ? 'Sending link...' : 'Send Reset Link'}
               </button>
@@ -480,7 +362,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Minimum 12 characters"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#B94A10] focus:outline-none focus:ring-2 focus:ring-[#B94A10]/20"
                   />
                 </div>
               </div>
@@ -499,7 +381,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#B94A10] focus:outline-none focus:ring-2 focus:ring-[#B94A10]/20"
                   />
                 </div>
               </div>
@@ -507,7 +389,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#2563EB] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#B94A10] px-4 text-sm font-medium text-white transition-colors hover:bg-[#963A0A] disabled:opacity-60 whitespace-nowrap"
               >
                 {submitting ? 'Updating password...' : 'Update Password & Continue'}
               </button>
@@ -515,18 +397,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
 
           {/* Governance Policy Note */}
-          <div className="mt-8 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
-            Self-service public registration is disabled. New T-Connect employee accounts, role assignments, and department changes are provisioned exclusively by authorized Administrators.
+          <div className="mt-5 border-t border-slate-200 pt-4 text-xs leading-relaxed text-slate-500">
+            Need an account or help signing in? Contact your system administrator.
           </div>
         </motion.div>
 
         <div className="flex items-center justify-between text-xs text-slate-400">
-          <span>T-Connect Enterprise Security</span>
-          <span>RLS Protected</span>
+          <span>T-Connect · TCEMS</span>
+          <span>Secure employee access</span>
         </div>
       </main>
 
-      <SetupGuideModal open={setupOpen} onClose={() => setSetupOpen(false)} config={config} />
     </div>
   );
 };

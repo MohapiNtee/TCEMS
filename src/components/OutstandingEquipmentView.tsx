@@ -200,21 +200,22 @@ export const OutstandingEquipmentView: React.FC<OutstandingEquipmentViewProps> =
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+      <div className="tcems-page-heading flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold tracking-wider text-blue-700 uppercase">
-            Operational Custody Visibility
+            Equipment lifecycle
           </p>
           <h1 className="font-display mt-1 text-xl font-semibold text-slate-900">
-            Outstanding, Overdue & Field Equipment Tracking
+            Outstanding & Overdue Equipment
           </h1>
           <p className="mt-1 text-xs text-slate-600">
-            Live tracking across released stock awaiting install, expected & overdue returns, intake verification queues, commissioned sites, and faulty/maintenance assets.
+            See equipment in the field, expected returns, overdue items and maintenance status.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
+          {currentUser.role !== 'Requester' && (
+<button
             type="button"
             onClick={handleSyncOverdue}
             disabled={syncingOverdue || overview?.migrationRequired}
@@ -223,6 +224,7 @@ export const OutstandingEquipmentView: React.FC<OutstandingEquipmentViewProps> =
             <BellRing className="h-3.5 w-3.5" />
             {syncingOverdue ? 'Syncing Alerts...' : 'Sync Overdue Alerts'}
           </button>
+      )}
           <button
             type="button"
             onClick={loadData}

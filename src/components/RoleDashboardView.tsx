@@ -57,6 +57,15 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
   onOpenReport,
 }) => {
   const roleInfo = ROLE_METADATA[employee.role];
+  const welcome = {
+    Administrator: 'Manage employees, equipment and system settings in one place.',
+    Requester: 'Request equipment, follow approvals and arrange returns.',
+    Technician: 'Track your equipment, record installations and arrange returns.',
+    'Stock Controller': 'Check stock, prepare equipment for release and record returns.',
+    'Finance Manager': 'Review equipment requests and monitor stock and returns.',
+    'Managing Director': 'Review final approvals and keep track of company equipment.',
+    'Security Officer': 'Verify gate passes and record equipment leaving or returning to the premises.',
+  }[employee.role];
   const isAdmin = employee.role === 'Administrator';
   const isAuditViewer = employee.role === 'Administrator' || employee.role === 'Security Officer';
   const isExecutiveViewer =
@@ -72,7 +81,8 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
     employee.role === 'Managing Director' ||
     employee.role === 'Finance Manager' ||
     employee.role === 'Stock Controller';
-  const canFilterDept = employee.role !== 'Requester';
+  const isRequester = employee.role === 'Requester';
+  const canFilterDept = !isRequester;
   const deptActive = employee.department?.is_active !== false;
 
   const [dateFrom, setDateFrom] = useState('');
@@ -134,28 +144,28 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-      className="space-y-8"
+      className="tcems-dashboard space-y-6"
     >
       {/* Role Header & Operational Context */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-2">
+      <section className="tcems-welcome rounded-2xl border border-[#E9DED4] bg-white p-5 sm:p-7">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="max-w-3xl min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-blue-700">{employee.role}</span>
+              <span className="rounded-full bg-[#FFF0E4] px-3 py-1 font-semibold text-[#963A0A]">{employee.role}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{employee.employee_code}</span>
               <span aria-hidden="true">·</span>
               <span>{employee.department?.name || 'Assigned Department'}</span>
             </div>
             <h1 className="font-display text-2xl font-semibold tracking-tight text-balance text-slate-900 sm:text-[1.75rem]">
-              {roleInfo.title}
+              Welcome, {employee.full_name.split(/\s+/)[0]}
             </h1>
             <p className="text-sm leading-relaxed text-slate-600">
-              {roleInfo.governanceScope}
+              {welcome}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="tcems-quick-actions flex min-w-0 flex-wrap items-center gap-2 border-t border-[#E9DED4] pt-4">
             {isAdmin && (
               <button
                 type="button"
@@ -182,7 +192,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <BarChart3 className="h-4 w-4 text-blue-700" />
-              Reports & BI
+              Reports & Insights
             </button>
             {isSecurityGateUser && (
               <button
@@ -218,7 +228,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <AlertTriangle className="h-4 w-4 text-blue-700" />
-              Outstanding Gear
+              Outstanding Equipment
             </button>
             <button
               type="button"
@@ -253,14 +263,14 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900">
-              Live Equipment & Operations Dashboard
+              Equipment at a glance
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Real-time database telemetry across stock lifecycle, approvals, installations, returns, and overdue custody. Click any metric to inspect detailed records.
+              {isRequester ? 'Track your requests, returns and equipment. Select a card to see details.' : 'Track stock, approvals, installations, returns and overdue equipment. Select a card to see details.'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5">
               <label htmlFor="dash-from" className="text-[11px] font-medium text-slate-500">
                 From
@@ -332,7 +342,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
             <>
               {/* Inventory Lifecycle Buckets (Clickable KPI Cards) */}
               {phase4Dash.inventory.scope === 'warehouse' && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+                <div className="tcems-stock-grid grid gap-3">
                   {[
                     {
                       label: 'Total Equipment',
@@ -395,7 +405,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                       key={card.label}
                       type="button"
                       onClick={card.onClick}
-                      className="group rounded-xl border border-slate-200 bg-white p-3.5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                      className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                     >
                       <div className="flex items-center justify-between">
                         <p className="text-[11px] font-medium text-slate-500">{card.label}</p>
@@ -404,21 +414,21 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                       <p className={`font-display mt-1.5 text-xl font-semibold tabular-nums ${card.accent}`}>
                         {dashLoading ? '—' : card.value}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-slate-400">{card.sub}</p>
+                      <p className="mt-1 text-xs text-slate-500">{card.sub}</p>
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Clickable Request Outcomes, Returns, Overdue & Installation Performance Cards */}
+              {/* Clickable Equipment Requests, Returns, Overdue & Installation Performance Cards */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <button
                   type="button"
                   onClick={() => drillToReport('requests_approvals')}
-                  className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                  className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Request Outcomes</span>
+                    <span className="text-xs font-medium text-slate-500">Equipment Requests</span>
                     <ClipboardList className="h-4 w-4 text-blue-600" />
                   </div>
                   <p className="font-display mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
@@ -433,7 +443,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => drillToReport('returns_discrepancies')}
-                  className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                  className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-slate-500">Equipment Returns</span>
@@ -450,10 +460,10 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => drillToReport('outstanding_overdue', { overdue_only: true })}
-                  className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                  className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Outstanding & Overdue</span>
+                    <span className="text-xs font-medium text-slate-500">Outstanding Equipment</span>
                     <Clock className="h-4 w-4 text-amber-600" />
                   </div>
                   <p className="font-display mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
@@ -468,7 +478,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => drillToReport('installation_activation')}
-                    className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                    className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-slate-500">Installation & Activation</span>
@@ -486,7 +496,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('inventory')}
-                    className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-blue-300 hover:shadow-xs"
+                    className="group tcems-kpi min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-[#F47B20] hover:shadow-sm"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-slate-500">Catalog Availability</span>
@@ -568,10 +578,10 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
                       <h3 className="font-display text-sm font-semibold text-slate-900">
-                        Equipment Usage by Department
+                        {isRequester ? 'My Equipment Usage — Assigned Department' : 'Equipment Usage by Department'}
                       </h3>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        Requests submitted vs. active field custody & installed units.
+                        {isRequester ? 'Your requests and equipment in your assigned department.' : 'Requests submitted vs. active field custody & installed units.'}
                       </p>
                     </div>
                     {canFilterDept && (
@@ -645,10 +655,10 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
                       <h3 className="font-display text-sm font-semibold text-slate-900">
-                        Requests Awaiting Management Action
+                        {isRequester ? 'My Pending Requests' : 'Requests Awaiting Management Action'}
                       </h3>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        Live approval and gate verification queue ({phase4Dash.requests.awaiting_management_action_count} open)
+                        {isRequester ? 'Waiting for verification or approval' : 'Live approval and gate verification queue'} ({phase4Dash.requests.awaiting_management_action_count} open)
                       </p>
                     </div>
                     <button
@@ -778,7 +788,7 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
                   <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                       <h3 className="font-display text-sm font-semibold text-slate-900">
-                        Role Analytics Shortcuts
+                        {isRequester ? 'Quick Reports' : 'Role Analytics Shortcuts'}
                       </h3>
                       <Wrench className="h-4 w-4 text-blue-600" />
                     </div>
@@ -860,7 +870,11 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
         )}
       </section>
 
+      {isRequester && !deptActive && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Your assigned department is inactive. New equipment requests are unavailable.</p>
+      )}
       {/* Live Organization Metrics Strip */}
+      {!isRequester && (<>
       <section aria-label="Organization Metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">
@@ -1047,6 +1061,8 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({
           </div>
         </div>
       </section>
+
+      </>)}
 
       {/* Role Distribution & Recent Security Events */}
       {isExecutiveViewer && summary && (
